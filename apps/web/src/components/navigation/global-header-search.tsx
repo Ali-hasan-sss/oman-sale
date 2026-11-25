@@ -40,7 +40,6 @@ function SuggestionVisual({ suggestion }: { suggestion: SearchSuggestion }) {
   const imageUrl = suggestion.imageUrl ? resolveMediaUrl(suggestion.imageUrl) : '';
   if (imageUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
       <img
         src={imageUrl}
         alt=""
