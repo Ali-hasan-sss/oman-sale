@@ -292,7 +292,9 @@ export async function compressVideoForUpload(
     for (let index = 0; index < plan.length; index += 1) {
       throwIfAborted(signal);
       currentPassIndex = index;
-      const { scale, crf } = plan[index];
+      const pass = plan[index];
+      if (!pass) continue;
+      const { scale, crf } = pass;
       onProgress?.(mapPassProgress(index, passCount, 0));
 
       await ffmpeg.exec([
@@ -330,10 +332,10 @@ export async function compressVideoForUpload(
         data instanceof Uint8Array
           ? data
           : new TextEncoder().encode(String(data));
-      const copy = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
-        ? bytes
-        : bytes.slice();
-      const blob = new Blob([copy], { type: 'video/mp4' });
+      // Copy into a fresh ArrayBuffer so BlobPart typing accepts it (TS 5.x / DOM).
+      const payload = new Uint8Array(bytes.byteLength);
+      payload.set(bytes);
+      const blob = new Blob([payload.buffer], { type: 'video/mp4' });
       const compressed = new File([blob], replaceExtension(file.name, '.mp4'), {
         type: 'video/mp4',
         lastModified: Date.now()
