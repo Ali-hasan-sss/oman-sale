@@ -2,7 +2,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Image,
   Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -13,6 +12,7 @@ import {
 } from 'react-native';
 
 import { AppText } from './AppText';
+import { LazyRemoteImage } from './LazyRemoteImage';
 import { HeroBannerSkeleton } from './skeleton';
 import { useI18n } from '../i18n';
 import {
@@ -64,7 +64,7 @@ function BannerCard({ banner, width, height, isRtl, onPress }: BannerCardProps) 
       onPress={onPress}
     >
       {imageUri ? (
-        <Image source={{ uri: imageUri }} style={[styles.image, { width, height }]} resizeMode="cover" />
+        <LazyRemoteImage uri={imageUri} style={[styles.image, { width, height }]} resizeMode="cover" />
       ) : (
         <View style={[styles.image, styles.imageMissing, { width, height }]} />
       )}

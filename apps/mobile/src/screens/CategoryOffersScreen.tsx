@@ -89,7 +89,7 @@ const countActiveFilters = (applied: AppliedFilters, rootCategoryId: string, sub
 
 export function CategoryOffersScreen({ categoryId, onListingPress, onStorePress }: CategoryOffersScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const categories = useListingsStore((state) => state.categories);
   const loadCategories = useListingsStore((state) => state.loadCategories);
 
@@ -421,7 +421,7 @@ export function CategoryOffersScreen({ categoryId, onListingPress, onStorePress 
     <FlatList
       data={showSkeleton ? [] : displayedListings}
       keyExtractor={(item) => item.id}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={
         <>

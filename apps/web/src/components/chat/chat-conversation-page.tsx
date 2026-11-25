@@ -10,10 +10,20 @@ import { UserSiteHeader } from '@/components/navigation/user-site-header';
 import { api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { getListingLocationLabel } from '@/lib/oman-locations';
+import { resolveMediaUrl } from '@/lib/media-url';
 import { getRealtimeSocket } from '@/lib/realtime';
 import { getStoredUser, getUserAccessToken, type UserAuthUser } from '@/lib/user-auth';
 import { useChatRealtimeStore } from '@/store/chat-realtime-store';
 import { useAuthStore } from '@/store/auth-store';
+
+type ChatStoreSummary = {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  slug: string;
+  logoUrl?: string | null;
+  phone?: string | null;
+};
 
 type ChatAd = {
   id: string;
@@ -24,6 +34,7 @@ type ChatAd = {
   wilayah?: string | null;
   area?: string | null;
   images?: Array<{ imageUrl: string }>;
+  store?: ChatStoreSummary | null;
 };
 
 type Conversation = {
@@ -34,6 +45,33 @@ type Conversation = {
     user: UserAuthUser;
   }>;
 };
+
+function resolveChatPeer(conversation: Conversation | null, currentUserId: string | undefined, locale: 'ar' | 'en') {
+  const otherUser = conversation?.participants.find((participant) => participant.userId !== currentUserId)?.user;
+  const store = conversation?.ad.store ?? null;
+
+  if (store?.slug) {
+    return {
+      kind: 'store' as const,
+      name: (locale === 'en' ? store.nameEn : store.nameAr) || otherUser?.fullName || '-',
+      avatar: store.logoUrl || otherUser?.avatar || null,
+      phone: store.phone || otherUser?.phone || null,
+      href: `/stores/${store.slug}`,
+      onlineUserId: otherUser?.id
+    };
+  }
+
+  if (!otherUser?.id) return null;
+
+  return {
+    kind: 'user' as const,
+    name: otherUser.fullName || '-',
+    avatar: otherUser.avatar || null,
+    phone: otherUser.phone || null,
+    href: `/sellers/${otherUser.id}`,
+    onlineUserId: otherUser.id
+  };
+}
 
 type ChatMessage = {
   id: string;
@@ -46,7 +84,7 @@ type ChatMessage = {
   readAt?: string | null;
 };
 
-const fallbackImage = 'https://images.unsplash.com/photo-1521791136064-7986c2920216?w=400&h=300&fit=crop';
+const fallbackImage = '/logo.png';
 
 const labels = {
   ar: {
@@ -97,8 +135,9 @@ export function ChatConversationPage({ conversationId }: { conversationId: strin
   const typingTimeoutRef = useRef<number | undefined>();
   const isSendingRef = useRef(false);
 
+  const peer = resolveChatPeer(conversation, currentUser?.id, locale);
   const otherUser = conversation?.participants.find((participant) => participant.userId !== currentUser?.id)?.user;
-  const isOtherUserOnline = otherUser ? onlineUserIds.has(otherUser.id) : false;
+  const isOtherUserOnline = peer?.onlineUserId ? onlineUserIds.has(peer.onlineUserId) : false;
   const appendMessage = (nextMessage: ChatMessage) => {
     setMessages((current) => {
       if (current.some((messageItem) => messageItem.id === nextMessage.id)) return current;
@@ -279,24 +318,43 @@ export function ChatConversationPage({ conversationId }: { conversationId: strin
                 <Link className="rounded-lg p-2 transition hover:bg-gray-100" href={localizedPath('/chats')}>
                   <ArrowRight size={20} />
                 </Link>
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-green-600 to-teal-600 font-bold text-white">
-                    {otherUser?.avatar ? <img src={otherUser.avatar} alt={otherUser.fullName} className="h-full w-full object-cover" /> : <User size={20} />}
+                {peer ? (
+                  <Link href={localizedPath(peer.href)} className="flex items-center gap-3 rounded-xl p-1 transition hover:bg-gray-50">
+                    <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-brand-600 to-brand-700 font-bold text-white">
+                      {peer.avatar ? (
+                        <img
+                          src={resolveMediaUrl(peer.avatar) || peer.avatar}
+                          alt={peer.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <User size={20} />
+                      )}
+                    </div>
+                    <div>
+                      <h2 className="font-bold text-brand-800 underline-offset-2 hover:underline">{peer.name}</h2>
+                      <p className="text-xs text-gray-500">
+                        <span className="flex items-center gap-1">
+                          <span className={`h-2 w-2 rounded-full ${isOtherUserOnline ? 'bg-green-500' : 'bg-red-500'}`} />
+                          {isOtherUserOnline ? text.online : text.offline}
+                        </span>
+                      </p>
+                    </div>
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-brand-600 to-brand-700 font-bold text-white">
+                      <User size={20} />
+                    </div>
+                    <div>
+                      <h2 className="font-bold">-</h2>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="font-bold">{otherUser?.fullName ?? '-'}</h2>
-                    <p className="text-xs text-gray-500">
-                      <span className="flex items-center gap-1">
-                        <span className={`h-2 w-2 rounded-full ${isOtherUserOnline ? 'bg-green-500' : 'bg-red-500'}`} />
-                        {isOtherUserOnline ? text.online : text.offline}
-                      </span>
-                    </p>
-                  </div>
-                </div>
+                )}
               </div>
               <div className="flex items-center gap-2">
-                {otherUser?.phone ? (
-                  <a href={`tel:${otherUser.phone}`} className="rounded-lg p-2 transition hover:bg-gray-100">
+                {peer?.phone ? (
+                  <a href={`tel:${peer.phone}`} className="rounded-lg p-2 transition hover:bg-gray-100">
                     <Phone size={20} />
                   </a>
                 ) : null}
@@ -381,7 +439,7 @@ export function ChatConversationPage({ conversationId }: { conversationId: strin
                     }`}
                     type="button"
                   >
-                    <Send size={20} />
+                    <Send size={20} className={dir === 'rtl' ? '-scale-x-100' : undefined} />
                   </button>
                 </div>
               </form>
@@ -428,7 +486,15 @@ function AdSummaryCard({
       <img
         src={ad.images?.[0]?.imageUrl ?? fallbackImage}
         alt={ad.title}
-        className={vertical ? 'h-44 w-full rounded-xl object-cover' : 'h-16 w-16 rounded-lg object-cover'}
+        className={
+          ad.images?.[0]?.imageUrl
+            ? vertical
+              ? 'h-44 w-full rounded-xl object-cover'
+              : 'h-16 w-16 rounded-lg object-cover'
+            : vertical
+              ? 'h-44 w-full rounded-xl object-contain bg-transparent p-8'
+              : 'h-16 w-16 rounded-lg object-contain bg-transparent p-2'
+        }
       />
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-xs text-gray-500">{text}</p>

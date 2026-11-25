@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ListingImageModal } from '../ListingImageModal';
 import { AppText } from '../AppText';
+import { LazyRemoteImage } from '../LazyRemoteImage';
 import { useI18n } from '../../i18n';
 import { insetEnd, rowDirection } from '../../lib/layout-direction';
 import { colors, radius, shadow } from '../../theme';
@@ -33,7 +34,7 @@ export function ArticleImageGallery({ images }: ArticleImageGalleryProps) {
         accessibilityRole="button"
         accessibilityLabel={t.articles.imageLabel}
       >
-        <Image source={{ uri: selectedImage }} style={styles.heroImage} resizeMode="cover" />
+        <LazyRemoteImage uri={selectedImage} priority style={styles.heroImage} resizeMode="cover" />
         {images.length > 1 ? (
           <View style={[styles.imageCountBadge, rowDirection(isRtl), insetEnd(isRtl, 14)]}>
             <Ionicons name="images-outline" size={14} color="#fff" />
@@ -56,7 +57,7 @@ export function ArticleImageGallery({ images }: ArticleImageGalleryProps) {
               onPress={() => setActiveIndex(index)}
               style={[styles.thumb, activeIndex === index && styles.thumbActive]}
             >
-              <Image source={{ uri }} style={styles.thumbImage} resizeMode="cover" />
+              <LazyRemoteImage uri={uri} style={styles.thumbImage} resizeMode="cover" />
             </Pressable>
           ))}
         </ScrollView>

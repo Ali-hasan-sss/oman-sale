@@ -3,11 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { ScrollView as ScrollViewType } from 'react-native';
 
+import { PhoneVerificationResend, type PhoneVerificationChannel } from '../components/auth/PhoneVerificationResend';
 import { AppText } from '../components/AppText';
 import { AppTextInput } from '../components/AppTextInput';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { KeyboardAwareScrollView } from '../components/KeyboardAwareScrollView';
+import { PhoneInput } from '../components/PhoneInput';
 import { PrimaryButton } from '../components/PrimaryButton';
+import { VerificationCodeInput } from '../components/VerificationCodeInput';
 import { StoreBrandingPicker } from '../components/vertex/StoreBrandingPicker';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
@@ -16,6 +19,7 @@ import { buildCategoryTree } from '../lib/category-tree';
 import { getApiCodeFieldErrors, getValidationFieldErrors, resolveApiErrorMessage } from '../lib/api-errors';
 import { openWebPaymentPage } from '../lib/open-external-web';
 import { getWilayahsForGovernorate, omanGovernorates } from '../lib/oman-locations';
+import { isValidPhoneE164 } from '../lib/phone/phone-utils';
 import { formatPlanVatBreakdown } from '../lib/plan-pricing';
 import { canActivateStorePlanWithoutPayment } from '../lib/store-plan-activation';
 import { fetchCategories } from '../services/listings.service';
@@ -30,8 +34,15 @@ import {
   type StoreBusinessType,
   type StorePlan
 } from '../services/stores.service';
+import {
+  fetchCurrentUser,
+  requestPhoneVerificationRequest,
+  verifyPhoneRequest
+} from '../services/user.service';
 import { useAuthStore } from '../stores';
 import { colors, radius } from '../theme';
+
+const phonesMatch = (left: string, right: string) => left.replace(/[\s()-]/g, '') === right.replace(/[\s()-]/g, '');
 
 type AddStoreScreenProps = {
   onCreated?: () => void;
@@ -66,7 +77,7 @@ function firstInvalidField(errors: Record<string, string>) {
 
 export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const accessToken = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
   const text = t.store;
@@ -88,6 +99,13 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
   const [logoUrl, setLogoUrl] = useState('');
   const [coverUrl, setCoverUrl] = useState('');
   const [phone, setPhone] = useState(user?.phone ?? '');
+  const [userPhone, setUserPhone] = useState(user?.phone ?? '');
+  const [phoneCode, setPhoneCode] = useState('');
+  const [phoneCodeSent, setPhoneCodeSent] = useState(false);
+  const [phoneVerificationChannel, setPhoneVerificationChannel] = useState<PhoneVerificationChannel>('whatsapp');
+  const [phoneVerified, setPhoneVerified] = useState(Boolean(user?.phone));
+  const [isSendingPhoneCode, setIsSendingPhoneCode] = useState(false);
+  const [isVerifyingPhone, setIsVerifyingPhone] = useState(false);
   const [nationalId, setNationalId] = useState('');
   const [commercialRegistrationNumber, setCommercialRegistrationNumber] = useState('');
   const [error, setError] = useState('');
@@ -110,12 +128,26 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
   const canActivateFree = selectedPlan
     ? canActivateStorePlanWithoutPayment(selectedPlan, billingPeriod, finalPrice)
     : false;
+  const trimmedPhone = phone.trim();
+  const needsPhoneVerification = Boolean(trimmedPhone && (!userPhone || !phonesMatch(trimmedPhone, userPhone)));
+  const isFormComplete = Boolean(
+    planId &&
+      billingPeriod &&
+      rootCategoryId &&
+      storeTypeId &&
+      city &&
+      wilayah &&
+      businessType &&
+      nameAr.trim() &&
+      nameEn.trim() &&
+      trimmedPhone &&
+      (!needsPhoneVerification || phoneVerified) &&
+      nationalId.trim() &&
+      (businessType !== 'COMMERCIAL' || commercialRegistrationNumber.trim()) &&
+      plans.length > 0 &&
+      !isLoadingPlans
+  );
   const textAlign = isRtl ? styles.rtl : styles.ltr;
-  const inputAlign = isRtl ? styles.inputRtl : styles.inputLtr;
-
-  useEffect(() => {
-    if (user?.phone && !phone) setPhone(user.phone);
-  }, [phone, user?.phone]);
 
   useEffect(() => {
     fetchCategories(locale)
@@ -136,6 +168,17 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
           setBlocked(true);
           onAlreadyHasStore?.();
         }
+      })
+      .catch(() => undefined);
+
+    fetchCurrentUser()
+      .then((current) => {
+        const nextPhone = current.phone?.trim() ?? '';
+        setUserPhone(nextPhone);
+        setPhone(nextPhone);
+        setPhoneVerified(Boolean(nextPhone));
+        setPhoneCode('');
+        setPhoneCodeSent(false);
       })
       .catch(() => undefined);
   }, [accessToken, onAlreadyHasStore]);
@@ -200,6 +243,51 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
     });
   };
 
+  const handlePhoneChange = (value: string) => {
+    setPhone(value);
+    setPhoneCode('');
+    setPhoneCodeSent(false);
+    setPhoneVerified(Boolean(userPhone && value.trim() && phonesMatch(value.trim(), userPhone)));
+    clearFieldError('phone');
+  };
+
+  const sendPhoneVerificationCode = async (channel: PhoneVerificationChannel = 'whatsapp') => {
+    if (!isValidPhoneE164(trimmedPhone)) {
+      setError(t.auth.phoneInvalid);
+      scrollToField('phone');
+      return;
+    }
+
+    setError('');
+    setIsSendingPhoneCode(true);
+    try {
+      await requestPhoneVerificationRequest(trimmedPhone, locale, channel);
+      setPhoneVerificationChannel(channel);
+      setPhoneCode('');
+      setPhoneCodeSent(true);
+    } catch (sendError) {
+      setError(resolveApiErrorMessage(sendError, t.errors, t.auth.registerError));
+      scrollToField('phone');
+    } finally {
+      setIsSendingPhoneCode(false);
+    }
+  };
+
+  const verifyStorePhone = async () => {
+    setError('');
+    setIsVerifyingPhone(true);
+    try {
+      await verifyPhoneRequest(trimmedPhone, phoneCode);
+      setPhoneVerified(true);
+      setUserPhone(trimmedPhone);
+    } catch {
+      setError(t.auth.verifyError);
+      scrollToField('phone');
+    } finally {
+      setIsVerifyingPhone(false);
+    }
+  };
+
   const collectFieldErrors = () => {
     const errors: Record<string, string> = {};
     if (!rootCategoryId) errors.rootCategoryId = t.errors.fieldCategoryRequired;
@@ -209,7 +297,8 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
     if (!planId) errors.planId = t.errors.fieldStorePlan;
     if (nameAr.trim().length < 2) errors.nameAr = t.errors.fieldStoreNameAr;
     if (nameEn.trim().length < 2) errors.nameEn = t.errors.fieldStoreNameEn;
-    if (phone.trim().length < 6) errors.phone = t.errors.fieldStorePhone;
+    if (!isValidPhoneE164(trimmedPhone)) errors.phone = t.errors.fieldStorePhone;
+    else if (needsPhoneVerification && !phoneVerified) errors.phone = text.phoneVerificationRequired;
     if (nationalId.trim().length < 5) errors.nationalId = t.errors.fieldStoreNationalId;
     if (businessType === 'COMMERCIAL' && commercialRegistrationNumber.trim().length < 3) {
       errors.commercialRegistrationNumber = t.errors.fieldStoreCr;
@@ -218,7 +307,17 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
   };
 
   const submit = async (activationMode: 'trial' | 'plan') => {
-    if (!accessToken) return;
+    if (!accessToken || !isFormComplete) return;
+    if (!isValidPhoneE164(trimmedPhone)) {
+      setError(t.auth.phoneInvalid);
+      scrollToField('phone');
+      return;
+    }
+    if (needsPhoneVerification && !phoneVerified) {
+      setError(text.phoneVerificationRequired);
+      scrollToField('phone');
+      return;
+    }
     const nextFieldErrors = collectFieldErrors();
     if (Object.keys(nextFieldErrors).length > 0) {
       showFieldErrors(nextFieldErrors);
@@ -298,7 +397,7 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
   return (
     <KeyboardAwareScrollView
       ref={scrollViewRef}
-      contentContainerStyle={{ paddingBottom: scrollBottomPadding }}
+      contentContainerStyle={{ paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }}
       showsVerticalScrollIndicator={false}
     >
       <View ref={contentRef} collapsable={false} style={styles.content}>
@@ -533,7 +632,8 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
               setNameAr(value);
               clearFieldError('nameAr');
             }}
-            style={[styles.input, inputAlign, fieldErrors.nameAr ? styles.inputError : undefined]}
+            direction="rtl"
+            style={[styles.input, fieldErrors.nameAr ? styles.inputError : undefined]}
           />
           {fieldErrors.nameAr ? <AppText style={[styles.fieldError, textAlign]}>{fieldErrors.nameAr}</AppText> : null}
         </View>
@@ -551,16 +651,29 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
               setNameEn(value);
               clearFieldError('nameEn');
             }}
-            style={[styles.input, inputAlign, fieldErrors.nameEn ? styles.inputError : undefined]}
+            direction="ltr"
+            style={[styles.input, fieldErrors.nameEn ? styles.inputError : undefined]}
           />
           {fieldErrors.nameEn ? <AppText style={[styles.fieldError, textAlign]}>{fieldErrors.nameEn}</AppText> : null}
         </View>
 
         <FieldLabel isRtl={isRtl}>{text.bioAr}</FieldLabel>
-        <AppTextInput value={bioAr} onChangeText={setBioAr} multiline style={[styles.input, styles.multiline, inputAlign]} />
+        <AppTextInput
+          value={bioAr}
+          onChangeText={setBioAr}
+          multiline
+          direction="rtl"
+          style={[styles.input, styles.multiline]}
+        />
 
         <FieldLabel isRtl={isRtl}>{text.bioEn}</FieldLabel>
-        <AppTextInput value={bioEn} onChangeText={setBioEn} multiline style={[styles.input, styles.multiline, inputAlign]} />
+        <AppTextInput
+          value={bioEn}
+          onChangeText={setBioEn}
+          multiline
+          direction="ltr"
+          style={[styles.input, styles.multiline]}
+        />
 
         <FieldLabel isRtl={isRtl}>{text.storeClassification}</FieldLabel>
         <Pressable
@@ -589,16 +702,85 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
           }}
         >
           <FieldLabel isRtl={isRtl}>{text.phone}</FieldLabel>
-          <AppTextInput
+          <PhoneInput
             value={phone}
-            onChangeText={(value) => {
-              setPhone(value);
-              clearFieldError('phone');
-            }}
-            keyboardType="phone-pad"
-            style={[styles.input, inputAlign, fieldErrors.phone ? styles.inputError : undefined]}
+            onChange={handlePhoneChange}
+            locale={locale}
+            disabled={isSubmitting || isSendingPhoneCode || isVerifyingPhone}
+            searchPlaceholder={t.auth.searchCountry}
           />
           {fieldErrors.phone ? <AppText style={[styles.fieldError, textAlign]}>{fieldErrors.phone}</AppText> : null}
+
+          {needsPhoneVerification ? (
+            <View style={styles.phoneVerifyBox}>
+              <AppText style={[styles.phoneVerifyTitle, textAlign]}>{text.phoneVerifyTitle}</AppText>
+              {phoneVerified ? (
+                <AppText style={[styles.phoneVerified, textAlign]}>{text.phoneVerifiedSuccess}</AppText>
+              ) : phoneCodeSent ? (
+                <View style={styles.phoneVerifyBody}>
+                  <AppText style={[styles.hint, textAlign]}>
+                    {text.phoneCodeSentTo} {trimmedPhone}
+                  </AppText>
+                  <AppText style={[styles.hint, textAlign]}>
+                    {phoneVerificationChannel === 'whatsapp'
+                      ? text.phoneCodeChannelHintWhatsapp
+                      : text.phoneCodeChannelHintSms}
+                  </AppText>
+                  <AppText style={[styles.hint, textAlign]}>
+                    {phoneVerificationChannel === 'whatsapp'
+                      ? text.phoneVerifySubtitleWhatsapp
+                      : text.phoneVerifySubtitleSms}
+                  </AppText>
+                  <VerificationCodeInput
+                    value={phoneCode}
+                    onChange={setPhoneCode}
+                    disabled={isVerifyingPhone || isSendingPhoneCode}
+                    isRtl={isRtl}
+                  />
+                  <PrimaryButton
+                    label={isVerifyingPhone ? text.submitting : text.verifyPhoneButton}
+                    onPress={() => void verifyStorePhone()}
+                    loading={isVerifyingPhone}
+                    disabled={isVerifyingPhone || isSendingPhoneCode || phoneCode.length !== 6}
+                  />
+                  <Pressable
+                    onPress={() => {
+                      setError('');
+                      setPhoneCode('');
+                      setPhoneCodeSent(false);
+                    }}
+                    disabled={isVerifyingPhone || isSendingPhoneCode}
+                  >
+                    <AppText style={[styles.link, textAlign]}>{text.changePhoneNumber}</AppText>
+                  </Pressable>
+                  <PhoneVerificationResend
+                    disabled={isVerifyingPhone || isSendingPhoneCode}
+                    onChannelChange={setPhoneVerificationChannel}
+                    countdownLabel={(seconds) => t.auth.resendInSeconds.replace('{seconds}', String(seconds))}
+                    resendViaWhatsappLabel={t.auth.resendViaWhatsapp}
+                    resendViaSmsLabel={t.auth.resendViaSms}
+                    onSend={async (channel) => {
+                      try {
+                        await requestPhoneVerificationRequest(trimmedPhone, locale, channel);
+                        setPhoneVerificationChannel(channel);
+                      } catch (sendError) {
+                        setError(resolveApiErrorMessage(sendError, t.errors, t.auth.registerError));
+                        throw sendError;
+                      }
+                    }}
+                  />
+                </View>
+              ) : (
+                <PrimaryButton
+                  label={isSendingPhoneCode ? text.submitting : text.sendPhoneCode}
+                  onPress={() => void sendPhoneVerificationCode('whatsapp')}
+                  loading={isSendingPhoneCode}
+                  disabled={isSendingPhoneCode || !isValidPhoneE164(trimmedPhone)}
+                  variant="soft"
+                />
+              )}
+            </View>
+          ) : null}
         </View>
 
         <View
@@ -615,7 +797,8 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
               setNationalId(value);
               clearFieldError('nationalId');
             }}
-            style={[styles.input, inputAlign, fieldErrors.nationalId ? styles.inputError : undefined]}
+            direction="ltr"
+            style={[styles.input, fieldErrors.nationalId ? styles.inputError : undefined]}
           />
           {fieldErrors.nationalId ? <AppText style={[styles.fieldError, textAlign]}>{fieldErrors.nationalId}</AppText> : null}
         </View>
@@ -634,7 +817,8 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
                 setCommercialRegistrationNumber(value);
                 clearFieldError('commercialRegistrationNumber');
               }}
-              style={[styles.input, inputAlign, fieldErrors.commercialRegistrationNumber ? styles.inputError : undefined]}
+              direction="ltr"
+              style={[styles.input, fieldErrors.commercialRegistrationNumber ? styles.inputError : undefined]}
             />
             {fieldErrors.commercialRegistrationNumber ? (
               <AppText style={[styles.fieldError, textAlign]}>{fieldErrors.commercialRegistrationNumber}</AppText>
@@ -663,7 +847,7 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
             label={submittingMode === 'trial' ? text.submitting : text.submitTrial}
             onPress={() => void submit('trial')}
             loading={isSubmitting && submittingMode === 'trial'}
-            disabled={isSubmitting}
+            disabled={isSubmitting || !isFormComplete}
             variant="soft"
             style={styles.submit}
           />
@@ -674,7 +858,7 @@ export function AddStoreScreen({ onCreated, onAlreadyHasStore }: AddStoreScreenP
           }
           onPress={() => void submit('plan')}
           loading={isSubmitting && submittingMode === 'plan'}
-          disabled={isSubmitting}
+          disabled={isSubmitting || !isFormComplete}
           style={styles.submit}
         />
       </View>
@@ -753,6 +937,32 @@ const styles = StyleSheet.create({
   summaryName: { fontWeight: '900', color: colors.ink, fontSize: 16, marginTop: 4 },
   summaryPrice: { fontWeight: '900', color: colors.brandDark, fontSize: 20, marginTop: 8 },
   submit: { marginTop: 8 },
+  phoneVerifyBox: {
+    marginTop: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+    backgroundColor: '#fffbeb',
+    padding: 14,
+    gap: 10
+  },
+  phoneVerifyTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: colors.ink
+  },
+  phoneVerifyBody: {
+    gap: 10
+  },
+  phoneVerified: {
+    color: colors.brandDark,
+    fontWeight: '800'
+  },
+  link: {
+    color: colors.brandDark,
+    fontWeight: '800',
+    textAlign: 'center'
+  },
   rtl: { textAlign: 'right' },
   ltr: { textAlign: 'left' },
   inputRtl: { textAlign: 'right' },

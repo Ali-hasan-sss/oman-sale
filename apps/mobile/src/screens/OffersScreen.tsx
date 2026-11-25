@@ -19,7 +19,7 @@ type OffersScreenProps = {
 
 export function OffersScreen({ onListingPress, onStorePress }: OffersScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const listings = useListingsStore((state) => state.all);
   const isLoading = useListingsStore((state) => state.isLoadingAll);
   const isLoadingMore = useListingsStore((state) => state.isLoadingMoreAll);
@@ -75,7 +75,7 @@ export function OffersScreen({ onListingPress, onStorePress }: OffersScreenProps
     <FlatList
       data={showSkeleton ? [] : filtered}
       keyExtractor={(item) => item.id}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={
         <>

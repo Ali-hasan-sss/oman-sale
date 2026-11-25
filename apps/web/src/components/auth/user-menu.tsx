@@ -220,6 +220,11 @@ function UserMenu() {
     disconnectRealtimeSocket();
     clearUserSession();
     clearSession();
+    // Keep FCM/service worker active so browser push still arrives after logout.
+    void import('@/lib/web-push').then(({ resetWebPushRegistration, ensureWebPushAfterLogout }) => {
+      resetWebPushRegistration();
+      void ensureWebPushAfterLogout();
+    });
     notifyAuthChanged();
     setIsOpen(false);
     setIsLogoutDialogOpen(false);

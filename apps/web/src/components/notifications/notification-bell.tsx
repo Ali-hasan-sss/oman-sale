@@ -8,7 +8,7 @@ import { createPortal } from 'react-dom';
 import { AUTH_CHANGED_EVENT } from '@/components/auth/user-menu';
 import { hasNotificationSession } from '@/lib/notification-session';
 import { useI18n } from '@/lib/i18n';
-import { registerWebPush, resetWebPushRegistration } from '@/lib/web-push';
+import { ensureWebPushAfterLogout, registerWebPush, resetWebPushRegistration } from '@/lib/web-push';
 import { useNotificationRealtimeStore } from '@/store/notification-realtime-store';
 
 type NotificationBellProps = {
@@ -66,6 +66,8 @@ export function NotificationBell({
     if (!active) {
       reset();
       resetWebPushRegistration();
+      // Keep FCM listener alive so pushes still show as browser notifications.
+      void ensureWebPushAfterLogout();
       return;
     }
     reset();

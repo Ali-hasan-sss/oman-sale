@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
 import { rowDirection } from '../lib/layout-direction';
+import { resolveDeviceMediaUrl } from '../lib/media-url';
 import { useChatStore } from '../stores';
 import { colors } from '../theme';
 import { AppText } from './AppText';
@@ -11,9 +12,10 @@ import { Skeleton } from './skeleton/Skeleton';
 
 type ChatThreadBarProps = {
   onBack: () => void;
+  onPeerPress?: (target: { kind: 'store'; storeSlug: string } | { kind: 'user'; sellerId: string }) => void;
 };
 
-export function ChatThreadBar({ onBack }: ChatThreadBarProps) {
+export function ChatThreadBar({ onBack, onPeerPress }: ChatThreadBarProps) {
   const { t, isRtl } = useI18n();
   const text = t.chat;
   const safeInsets = useSafeAreaInsets();
@@ -23,8 +25,22 @@ export function ChatThreadBar({ onBack }: ChatThreadBarProps) {
 
   const isLoading = threadBar?.isLoading ?? true;
   const peerName = threadBar?.peerName ?? '';
-  const peerAvatar = threadBar?.peerAvatar;
+  const peerAvatar = threadBar?.peerAvatar ? resolveDeviceMediaUrl(threadBar.peerAvatar) || threadBar.peerAvatar : null;
   const peerPhone = threadBar?.peerPhone;
+  const canOpenPeer =
+    threadBar?.peerKind === 'store'
+      ? Boolean(threadBar.storeSlug)
+      : Boolean(threadBar?.sellerId || threadBar?.peerId);
+
+  const openPeer = () => {
+    if (!threadBar || !onPeerPress) return;
+    if (threadBar.peerKind === 'store' && threadBar.storeSlug) {
+      onPeerPress({ kind: 'store', storeSlug: threadBar.storeSlug });
+      return;
+    }
+    const sellerId = threadBar.sellerId || threadBar.peerId;
+    if (sellerId) onPeerPress({ kind: 'user', sellerId });
+  };
 
   return (
     <View style={[styles.shell, { paddingTop: safeInsets.top }]} pointerEvents="box-none">
@@ -42,12 +58,17 @@ export function ChatThreadBar({ onBack }: ChatThreadBarProps) {
             </View>
           </View>
         ) : (
-          <View style={[styles.peerRow, rowDirection(isRtl)]}>
+          <Pressable
+            style={[styles.peerRow, rowDirection(isRtl)]}
+            onPress={openPeer}
+            disabled={!canOpenPeer || !onPeerPress}
+            accessibilityRole="button"
+          >
             <View style={styles.avatar}>
               {peerAvatar ? (
                 <Image source={{ uri: peerAvatar }} style={styles.avatarImage} />
               ) : (
-                <Ionicons name="person" size={22} color="#fff" />
+                <Ionicons name={threadBar?.peerKind === 'store' ? 'storefront' : 'person'} size={22} color="#fff" />
               )}
             </View>
             <View style={styles.peerMeta}>
@@ -59,7 +80,7 @@ export function ChatThreadBar({ onBack }: ChatThreadBarProps) {
                 <AppText style={styles.statusText}>{isOtherOnline ? text.online : text.offline}</AppText>
               </View>
             </View>
-          </View>
+          </Pressable>
         )}
 
         {isLoading || !peerPhone ? (
@@ -96,9 +117,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10
   },
-  rowRtl: {
-    flexDirection: 'row-reverse'
-  },
   iconBtn: {
     width: 40,
     height: 40,
@@ -113,9 +131,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10
-  },
-  peerRowRtl: {
-    flexDirection: 'row-reverse'
   },
   peerMeta: {
     flex: 1,
@@ -151,9 +166,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     marginTop: 2
-  },
-  statusRowRtl: {
-    flexDirection: 'row-reverse'
   },
   statusDot: {
     width: 8,

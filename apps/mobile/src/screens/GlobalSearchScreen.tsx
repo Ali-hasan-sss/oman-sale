@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,11 +13,19 @@ import {
 import { AppText } from '../components/AppText';
 import { HeroBannersSection } from '../components/HeroBannersSection';
 import { AppTextInput } from '../components/AppTextInput';
+import { LazyRemoteImage } from '../components/LazyRemoteImage';
 import { ListingCard } from '../components/ListingCard';
 import { ListingListSkeleton } from '../components/skeleton';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
+import {
+  getAppSearchDestinationLabel,
+  matchAppSearchDestinations,
+  type AppSearchDestination
+} from '../lib/app-search-destinations';
+import { CategoryIcon } from '../lib/category-icons';
 import { rowDirection } from '../lib/layout-direction';
+import { resolveDeviceMediaUrl } from '../lib/media-url';
 import { getCityLabel } from '../lib/oman-cities';
 import { fetchArticles, type ArticleSummary } from '../services/articles.service';
 import { fetchCategories, fetchFilteredListings, type CategoryOption } from '../services/listings.service';
@@ -27,13 +36,56 @@ import {
 } from '../services/search.service';
 import { fetchPublicStores, type PublicStore } from '../services/stores.service';
 import { fetchTourismDestinations, type TourismDestination } from '../services/tourism.service';
-import type { Listing } from '../types';
+import type { Listing, ScreenName } from '../types';
 import { colors, radius, shadow } from '../theme';
 
 const fallbackLogo = require('../../assets/logo-symbol.png');
 const RESULT_LIMIT = 8;
 const MIN_SUGGESTIONS_LENGTH = 1;
 const SUGGESTIONS_DEBOUNCE_MS = 300;
+const SUGGESTION_THUMB_SIZE = 40;
+
+const suggestionFallbackIcon: Record<SearchSuggestionType, keyof typeof Ionicons.glyphMap> = {
+  listing: 'pricetag-outline',
+  category: 'grid-outline',
+  article: 'newspaper-outline',
+  store: 'storefront-outline',
+  tourism: 'map-outline'
+};
+
+function SuggestionVisual({ suggestion }: { suggestion: SearchSuggestion }) {
+  if (suggestion.type === 'category') {
+    if (suggestion.iconImageUrl || suggestion.icon) {
+      return (
+        <View style={styles.suggestionThumb}>
+          <CategoryIcon
+            icon={suggestion.icon}
+            iconImageUrl={suggestion.iconImageUrl}
+            size={suggestion.iconImageUrl ? SUGGESTION_THUMB_SIZE : 22}
+            color={colors.brandDark}
+            frame={Boolean(suggestion.iconImageUrl)}
+          />
+        </View>
+      );
+    }
+  }
+
+  const imageRef = suggestion.imageUrl;
+  const imageUri = imageRef ? resolveDeviceMediaUrl(imageRef) || imageRef : '';
+  if (imageUri) {
+    return (
+      <View style={styles.suggestionThumb}>
+        <Image source={{ uri: imageUri }} style={styles.suggestionThumbImage} resizeMode="cover" />
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.suggestionThumb, styles.suggestionThumbFallback]}>
+      <Ionicons name={suggestionFallbackIcon[suggestion.type]} size={18} color={colors.brandDark} />
+    </View>
+  );
+}
 
 type GlobalSearchScreenProps = {
   onListingPress: (listingId: string) => void;
@@ -41,6 +93,7 @@ type GlobalSearchScreenProps = {
   onCategoryPress: (categoryId: string) => void;
   onArticlePress: (slug: string) => void;
   onLandmarkPress: (idOrSlug: string) => void;
+  onOpenScreen: (screen: ScreenName) => void;
   onBrowseOffers: () => void;
   onBrowseStores: () => void;
   onBrowseNews: () => void;
@@ -52,13 +105,14 @@ export function GlobalSearchScreen({
   onCategoryPress,
   onArticlePress,
   onLandmarkPress,
+  onOpenScreen,
   onBrowseOffers,
   onBrowseStores,
   onBrowseNews
 }: GlobalSearchScreenProps) {
   const { locale, t, isRtl } = useI18n();
   const text = t.globalSearch;
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const textAlign = isRtl ? styles.rtl : styles.ltr;
 
   const [searchInput, setSearchInput] = useState('');
@@ -131,6 +185,16 @@ export function GlobalSearchScreen({
       return name.toLowerCase().includes(term) || (category.slug ?? '').toLowerCase().includes(term);
     });
   }, [categories, locale, query]);
+
+  const matchedAppPages = useMemo(
+    () => (query ? matchAppSearchDestinations(query, locale, 10) : []),
+    [locale, query]
+  );
+
+  const suggestionAppPages = useMemo(
+    () => (trimmedInput.length >= MIN_SUGGESTIONS_LENGTH ? matchAppSearchDestinations(trimmedInput, locale, 4) : []),
+    [locale, trimmedInput]
+  );
 
   const loadResults = useCallback(async (term: string) => {
     const trimmed = term.trim();
@@ -213,17 +277,37 @@ export function GlobalSearchScreen({
     }
   };
 
+  const handleAppDestinationPress = (destination: AppSearchDestination) => {
+    setSuggestionsOpen(false);
+    const label = getAppSearchDestinationLabel(destination, locale);
+    setSearchInput(label);
+    setQuery(label);
+    onOpenScreen(destination.screen);
+  };
+
+  const dismissSuggestions = () => {
+    setSuggestionsOpen(false);
+  };
+
   const hasResults =
-    matchedCategories.length > 0 || listings.length > 0 || stores.length > 0 || articles.length > 0 || landmarks.length > 0;
+    matchedAppPages.length > 0 ||
+    matchedCategories.length > 0 ||
+    listings.length > 0 ||
+    stores.length > 0 ||
+    articles.length > 0 ||
+    landmarks.length > 0;
+
+  const hasSuggestionItems = suggestionAppPages.length > 0 || suggestions.length > 0;
 
   const localizedArticleTitle = (article: ArticleSummary) =>
     locale === 'en' ? article.titleEn : article.titleAr;
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
-      keyboardShouldPersistTaps="handled"
-      onScrollBeginDrag={() => setSuggestionsOpen(false)}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
+      keyboardShouldPersistTaps="always"
+      keyboardDismissMode="on-drag"
+      nestedScrollEnabled
       refreshControl={
         query ? (
           <RefreshControl
@@ -235,64 +319,117 @@ export function GlobalSearchScreen({
         ) : undefined
       }
     >
-      <AppText style={[styles.title, textAlign]}>{text.title}</AppText>
-      <AppText style={[styles.hint, textAlign]}>{text.hint}</AppText>
+      <Pressable onPress={showSuggestions ? dismissSuggestions : undefined}>
+        <AppText style={[styles.title, textAlign]}>{text.title}</AppText>
+        <AppText style={[styles.hint, textAlign]}>{text.hint}</AppText>
+      </Pressable>
 
       <View style={styles.searchBox}>
-        <AppTextInput
-          value={searchInput}
-          onChangeText={(value) => {
-            setSearchInput(value);
-            setSuggestionsOpen(true);
-          }}
-          onFocus={() => setSuggestionsOpen(true)}
-          placeholder={text.placeholder}
-          placeholderTextColor={colors.muted}
-          returnKeyType="search"
-          onSubmitEditing={submitSearch}
-          style={[styles.searchInput, isRtl ? styles.inputRtl : styles.inputLtr]}
-        />
-        <Pressable style={styles.searchButton} onPress={submitSearch}>
-          <AppText style={styles.searchButtonText}>{text.search}</AppText>
-        </Pressable>
+        <View style={styles.searchField}>
+          <AppTextInput
+            value={searchInput}
+            onChangeText={(value) => {
+              setSearchInput(value);
+              setSuggestionsOpen(true);
+            }}
+            onFocus={() => setSuggestionsOpen(true)}
+            placeholder={text.placeholder}
+            placeholderTextColor={colors.muted}
+            returnKeyType="search"
+            onSubmitEditing={submitSearch}
+            style={[
+              styles.searchInput,
+              isRtl ? styles.searchInputIconLeft : styles.searchInputIconRight
+            ]}
+          />
+          <Pressable
+            style={[styles.searchIconButton, isRtl ? styles.searchIconLeft : styles.searchIconRight]}
+            onPress={submitSearch}
+            accessibilityRole="button"
+            accessibilityLabel={text.search}
+          >
+            <Ionicons name="search" size={20} color={colors.brandDark} />
+          </Pressable>
+        </View>
 
         {showSuggestions ? (
-          <View style={styles.suggestionsPanel}>
-            {loadingSuggestions ? (
+          <ScrollView
+            style={styles.suggestionsPanel}
+            contentContainerStyle={styles.suggestionsPanelContent}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="always"
+            showsVerticalScrollIndicator
+          >
+            {loadingSuggestions && !hasSuggestionItems ? (
               <View style={styles.suggestionsLoading}>
                 <ActivityIndicator color={colors.brand} size="small" />
                 <AppText style={[styles.suggestionsLoadingText, textAlign]}>{text.suggestionsLoading}</AppText>
               </View>
-            ) : suggestions.length === 0 ? (
+            ) : !hasSuggestionItems ? (
               <AppText style={[styles.suggestionsEmpty, textAlign]}>{text.suggestionsEmpty}</AppText>
             ) : (
-              suggestions.map((suggestion, index) => {
-                const typeLabel = suggestionTypeLabels[suggestion.type];
-                return (
-                  <Pressable
-                    key={`${suggestion.type}-${suggestion.id}`}
-                    style={({ pressed }) => [
-                      styles.suggestionRow,
-                      index > 0 && styles.suggestionRowBorder,
-                      pressed && styles.chipPressed
-                    ]}
-                    onPress={() => handleSuggestionPress(suggestion)}
-                  >
-                    <View style={styles.suggestionBadge}>
-                      <AppText style={styles.suggestionBadgeText}>{typeLabel}</AppText>
-                    </View>
-                    <AppText style={[styles.suggestionLabel, textAlign]} numberOfLines={1}>
-                      {suggestion.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })
+              <>
+                {suggestionAppPages.map((destination, index) => {
+                  const typeLabel =
+                    destination.kind === 'setting' ? text.suggestionSetting : text.suggestionScreen;
+                  return (
+                    <Pressable
+                      key={`app-${destination.id}`}
+                      style={({ pressed }) => [
+                        styles.suggestionRow,
+                        rowDirection(isRtl),
+                        index > 0 && styles.suggestionRowBorder,
+                        pressed && styles.chipPressed
+                      ]}
+                      onPress={() => handleAppDestinationPress(destination)}
+                    >
+                      <View style={[styles.suggestionThumb, styles.suggestionThumbFallback]}>
+                        <Ionicons name={destination.icon} size={18} color={colors.brandDark} />
+                      </View>
+                      <AppText style={[styles.suggestionLabel, textAlign]} numberOfLines={1}>
+                        {getAppSearchDestinationLabel(destination, locale)}
+                      </AppText>
+                      <View style={styles.suggestionBadge}>
+                        <AppText style={styles.suggestionBadgeText}>{typeLabel}</AppText>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {suggestions.map((suggestion, index) => {
+                  const typeLabel = suggestionTypeLabels[suggestion.type];
+                  const showBorder = suggestionAppPages.length > 0 || index > 0;
+                  return (
+                    <Pressable
+                      key={`${suggestion.type}-${suggestion.id}`}
+                      style={({ pressed }) => [
+                        styles.suggestionRow,
+                        rowDirection(isRtl),
+                        showBorder && styles.suggestionRowBorder,
+                        pressed && styles.chipPressed
+                      ]}
+                      onPress={() => handleSuggestionPress(suggestion)}
+                    >
+                      <SuggestionVisual suggestion={suggestion} />
+                      <AppText style={[styles.suggestionLabel, textAlign]} numberOfLines={1}>
+                        {suggestion.label}
+                      </AppText>
+                      <View style={styles.suggestionBadge}>
+                        <AppText style={styles.suggestionBadgeText}>{typeLabel}</AppText>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </>
             )}
-          </View>
+          </ScrollView>
         ) : null}
       </View>
 
-      <HeroBannersSection placement="SEARCH" flush />
+      <Pressable
+        style={showSuggestions ? styles.suggestionsDismissArea : undefined}
+        onPress={showSuggestions ? dismissSuggestions : undefined}
+      >
+        <HeroBannersSection placement="SEARCH" flush />
 
       {!query ? null : (
         <AppText style={[styles.queryLabel, textAlign]}>
@@ -304,6 +441,39 @@ export function GlobalSearchScreen({
 
       {query && !isLoading && !hasResults ? (
         <AppText style={[styles.empty, textAlign]}>{text.empty}</AppText>
+      ) : null}
+
+      {query && !isLoading && matchedAppPages.length > 0 ? (
+        <View style={styles.section}>
+          <AppText style={[styles.sectionTitle, textAlign]}>{text.pages}</AppText>
+          <View style={styles.appPagesList}>
+            {matchedAppPages.map((destination) => {
+              const typeLabel =
+                destination.kind === 'setting' ? text.suggestionSetting : text.suggestionScreen;
+              return (
+                <Pressable
+                  key={`result-app-${destination.id}`}
+                  style={({ pressed }) => [
+                    styles.appPageRow,
+                    rowDirection(isRtl),
+                    pressed && styles.chipPressed
+                  ]}
+                  onPress={() => handleAppDestinationPress(destination)}
+                >
+                  <View style={styles.appPageIcon}>
+                    <Ionicons name={destination.icon} size={18} color={colors.brandDark} />
+                  </View>
+                  <AppText style={[styles.appPageLabel, textAlign]} numberOfLines={1}>
+                    {getAppSearchDestinationLabel(destination, locale)}
+                  </AppText>
+                  <View style={styles.suggestionBadge}>
+                    <AppText style={styles.suggestionBadgeText}>{typeLabel}</AppText>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
       ) : null}
 
       {query && !isLoading && matchedCategories.length > 0 ? (
@@ -361,7 +531,7 @@ export function GlobalSearchScreen({
               onPress={() => onArticlePress(article.slug)}
             >
               {article.coverImageUrl ? (
-                <Image source={{ uri: article.coverImageUrl }} style={styles.articleCover} />
+                <LazyRemoteImage uri={article.coverImageUrl} style={styles.articleCover} />
               ) : (
                 <View style={styles.articleCoverFallback}>
                   <Image source={fallbackLogo} style={styles.articleCoverLogo} resizeMode="contain" />
@@ -389,7 +559,7 @@ export function GlobalSearchScreen({
               onPress={() => onLandmarkPress(destination.slug || destination.id)}
             >
               {destination.imageUrl ? (
-                <Image source={{ uri: destination.imageUrl }} style={styles.articleCover} />
+                <LazyRemoteImage uri={destination.imageUrl} style={styles.articleCover} />
               ) : (
                 <View style={styles.articleCoverFallback}>
                   <Image source={fallbackLogo} style={styles.articleCoverLogo} resizeMode="contain" />
@@ -424,7 +594,7 @@ export function GlobalSearchScreen({
                 onPress={() => onStorePress(store.slug)}
               >
                 {store.coverUrl ? (
-                  <Image source={{ uri: store.coverUrl }} style={styles.storeCover} />
+                  <LazyRemoteImage uri={store.coverUrl} style={styles.storeCover} />
                 ) : (
                   <View style={styles.storeCoverFallback}>
                     <Image source={fallbackLogo} style={styles.storeCoverLogo} resizeMode="contain" />
@@ -449,6 +619,7 @@ export function GlobalSearchScreen({
           })}
         </View>
       ) : null}
+      </Pressable>
     </ScrollView>
   );
 }
@@ -471,32 +642,55 @@ const styles = StyleSheet.create({
     gap: 10,
     zIndex: 20
   },
+  searchField: {
+    position: 'relative',
+    justifyContent: 'center'
+  },
   searchInput: {
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    paddingHorizontal: 14,
     paddingVertical: 12,
     backgroundColor: colors.surface
   },
-  searchButton: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.brand,
-    borderRadius: radius.md,
-    paddingHorizontal: 18,
-    paddingVertical: 12
+  searchInputIconLeft: {
+    paddingLeft: 48,
+    paddingRight: 14
   },
-  searchButtonText: {
-    color: '#fff',
-    fontWeight: '800'
+  searchInputIconRight: {
+    paddingRight: 48,
+    paddingLeft: 14
+  },
+  searchIconButton: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20
+  },
+  searchIconLeft: {
+    left: 4
+  },
+  searchIconRight: {
+    right: 4
   },
   suggestionsPanel: {
+    maxHeight: 280,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     overflow: 'hidden',
     ...shadow
+  },
+  suggestionsPanelContent: {
+    flexGrow: 0
+  },
+  suggestionsDismissArea: {
+    minHeight: 320,
+    gap: 12
   },
   suggestionsLoading: {
     flexDirection: 'row',
@@ -518,21 +712,39 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14
   },
   suggestionRow: {
-    flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 12
+    paddingVertical: 10
   },
   suggestionRowBorder: {
     borderTopWidth: 1,
     borderTopColor: colors.line
   },
+  suggestionThumb: {
+    width: SUGGESTION_THUMB_SIZE,
+    height: SUGGESTION_THUMB_SIZE,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  suggestionThumbImage: {
+    width: '100%',
+    height: '100%'
+  },
+  suggestionThumbFallback: {
+    borderWidth: 1,
+    borderColor: colors.line
+  },
   suggestionBadge: {
     borderRadius: radius.pill,
     backgroundColor: colors.brandSoft,
     paddingHorizontal: 10,
-    paddingVertical: 4
+    paddingVertical: 4,
+    flexShrink: 0
   },
   suggestionBadgeText: {
     color: colors.brand,
@@ -581,6 +793,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8
+  },
+  appPagesList: {
+    gap: 8
+  },
+  appPageRow: {
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 12
+  },
+  appPageIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  appPageLabel: {
+    flex: 1,
+    minWidth: 0,
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '700'
   },
   categoryChip: {
     borderRadius: radius.pill,

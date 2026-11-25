@@ -13,13 +13,14 @@ import { api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { getListingLocationLabel } from '@/lib/oman-locations';
 import { getStoredUser, getUserAccessToken } from '@/lib/user-auth';
-import { getListingGalleryMedia, isListingVideo } from '@/lib/listing-media';
+import { getListingGalleryMedia, getListingThumbnailMedia, isListingVideo } from '@/lib/listing-media';
 import { resolveMediaUrl } from '@/lib/media-url';
 import { FavoriteButton } from './favorite-button';
 import { ListingDetailSkeleton } from './listing-detail-skeleton';
 import { ListingMediaCover } from './listing-media-cover';
 import { ListingMediaGalleryModal } from './listing-media-gallery-modal';
 import { ListingStoreChip } from './listing-store-chip';
+import { ListingVideoFrame } from './listing-video-frame';
 import { ListingTitleWithVerified, SellerVerifiedBanner } from '@/components/trust-badge/listing-verified-badge';
 
 type ListingImage = {
@@ -70,7 +71,7 @@ type ListingDetails = {
   trustBadgeApproved?: boolean;
 };
 
-const fallbackImage = '/icon.png';
+const fallbackImage = '/logo.png';
 
 const fakePromptStorageKey = (listingId: string) => `oman_sale_listing_fake_prompt_${listingId}`;
 
@@ -227,6 +228,10 @@ export function ListingDetailsPage({ id }: { id: string }) {
   const hasMedia = galleryItems.length > 0;
   const activeItem = galleryItems[activeImage] ?? galleryItems[0];
   const selectedMediaUrl = activeItem ? resolveMediaUrl(activeItem.imageUrl) : fallbackImage;
+  const videoPosterUrl = (() => {
+    const thumb = listing ? getListingThumbnailMedia(listing.images) : null;
+    return thumb ? resolveMediaUrl(thumb.imageUrl) : undefined;
+  })();
   const categoryName = listing ? getCategoryName(listing, locale) : '';
   const phone =
     listing?.contactPhone?.trim() ||
@@ -405,9 +410,9 @@ export function ListingDetailsPage({ id }: { id: string }) {
           <div className="rounded-2xl bg-white p-10 text-center font-bold text-red-600 shadow-sm">{error || text.notFound}</div>
         ) : (
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-            <div className="lg:col-span-2">
+            <div className="order-1 lg:order-none lg:col-span-2">
               <div className="mb-6 overflow-hidden rounded-2xl bg-white shadow-sm">
-                <div className="relative h-96 bg-gray-100">
+                <div className={`relative h-96 ${hasMedia ? 'bg-gray-100' : 'bg-transparent'}`}>
                   <button
                     type="button"
                     onClick={() => hasMedia && setGalleryOpen(true)}
@@ -415,29 +420,36 @@ export function ListingDetailsPage({ id }: { id: string }) {
                     aria-label={hasMedia ? text.imageOf : undefined}
                   >
                     {activeItem && isListingVideo(activeItem) ? (
-                      <video
+                      <ListingVideoFrame
                         src={selectedMediaUrl}
                         controls
-                        playsInline
-                        className="h-full w-full bg-black object-contain"
+                        poster={videoPosterUrl}
+                        className="h-full w-full bg-slate-900 object-contain"
                       />
                     ) : (
                       <img
                         src={selectedMediaUrl}
                         alt={listing.title}
+                        loading="eager"
+                        decoding="async"
+                        fetchPriority="high"
                         className={`h-full w-full ${hasMedia ? 'object-cover' : 'object-contain p-10'}`}
                       />
                     )}
                   </button>
-                  <div className="absolute right-4 top-4 flex gap-2">
+                  <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-end gap-2 p-4">
                     <FavoriteButton
                       adId={id}
                       initialFavorited={isFavorited}
                       iconSize={20}
                       onChange={setIsFavorited}
-                      className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-lg transition hover:scale-110"
+                      className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-lg transition hover:scale-110"
                     />
-                    <button onClick={share} className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-lg transition hover:scale-110" type="button">
+                    <button
+                      onClick={share}
+                      className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-lg transition hover:scale-110"
+                      type="button"
+                    >
                       <Share2 size={20} className="text-gray-600" />
                     </button>
                   </div>
@@ -455,9 +467,13 @@ export function ListingDetailsPage({ id }: { id: string }) {
                         type="button"
                       >
                         {isListingVideo(item) ? (
-                          <div className="flex h-full w-full items-center justify-center bg-slate-800 text-xs font-bold text-white">VIDEO</div>
+                          <ListingVideoFrame
+                            src={resolveMediaUrl(item.imageUrl)}
+                            poster={videoPosterUrl}
+                            className="h-full w-full object-cover"
+                          />
                         ) : (
-                          <img src={resolveMediaUrl(item.imageUrl)} alt="" className="h-full w-full object-cover" />
+                          <img src={resolveMediaUrl(item.imageUrl)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                         )}
                       </button>
                     ))}
@@ -466,10 +482,10 @@ export function ListingDetailsPage({ id }: { id: string }) {
               </div>
 
               <div className="mb-6 rounded-2xl bg-white p-6 shadow-sm">
-                <div className="mb-4 flex items-start justify-between gap-4">
-                  <div className="flex-1">
+                <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1">
                     <div className="mb-3 flex flex-wrap gap-2">
-                      {categoryName ? <span className="inline-block rounded-full bg-blue-100 px-3 py-1 text-sm text-blue-700">{categoryName}</span> : null}
+                      {categoryName ? <span className="inline-block rounded-full bg-brand-50 px-3 py-1 text-sm text-brand-800">{categoryName}</span> : null}
                       {listing.isSold ? <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-sm font-bold text-amber-800">{text.soldBadge}</span> : null}
                     </div>
                     <ListingTitleWithVerified
@@ -544,21 +560,9 @@ export function ListingDetailsPage({ id }: { id: string }) {
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-white p-6 shadow-sm">
-                <h2 className="mb-4 text-xl font-bold">{text.similar}</h2>
-                {similar.length === 0 ? (
-                  <p className="text-sm text-gray-500">{text.noSimilar}</p>
-                ) : (
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {similar.map((item) => (
-                      <SimilarCard key={item.id} item={item} />
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
 
-            <aside className="lg:col-span-1">
+            <aside className="order-2 lg:order-none lg:col-span-1 lg:col-start-3 lg:row-span-2 lg:row-start-1">
               <div className="sticky top-4 rounded-2xl bg-white p-6 shadow-sm">
                 <h3 className="mb-4 text-xl font-bold">{text.sellerInfo}</h3>
                 <div className="mb-6">
@@ -582,21 +586,38 @@ export function ListingDetailsPage({ id }: { id: string }) {
                         <p className="text-sm font-bold text-green-700">{text.storeListing}</p>
                       </div>
                     </Link>
-                  ) : (
-                    <div className="mb-4 flex items-center gap-3">
+                  ) : listing.user?.id ? (
+                    <Link
+                      href={localizedPath(`/sellers/${listing.user.id}`)}
+                      className="mb-4 flex items-center gap-3 rounded-xl p-2 transition hover:bg-gray-50"
+                    >
                       <AvatarWithBanBadge
-                        src={resolveMediaUrl(listing.user?.avatar) || null}
-                        alt={listing.user?.fullName ?? ''}
+                        src={resolveMediaUrl(listing.user.avatar) || null}
+                        alt={listing.user.fullName ?? ''}
                         size={56}
-                        isBlocked={listing.user?.isBlocked}
-                        badgeLabel={listing.user?.isBlocked ? m.profileExtra.accountBlocked : undefined}
+                        isBlocked={listing.user.isBlocked}
+                        badgeLabel={listing.user.isBlocked ? m.profileExtra.accountBlocked : undefined}
                         fallback={<User size={26} />}
                       />
                       <div>
-                        <h4 className="font-bold">{listing.user?.fullName ?? '-'}</h4>
+                        <h4 className="font-bold text-green-700 underline-offset-2 hover:underline">
+                          {listing.user.fullName ?? '-'}
+                        </h4>
                         <p className="text-sm text-gray-500">
-                          {text.memberSince} {listing.user?.createdAt ? new Date(listing.user.createdAt).getFullYear() : '-'}
+                          {text.memberSince} {listing.user.createdAt ? new Date(listing.user.createdAt).getFullYear() : '-'}
                         </p>
+                      </div>
+                    </Link>
+                  ) : (
+                    <div className="mb-4 flex items-center gap-3">
+                      <AvatarWithBanBadge
+                        src={null}
+                        alt=""
+                        size={56}
+                        fallback={<User size={26} />}
+                      />
+                      <div>
+                        <h4 className="font-bold">-</h4>
                       </div>
                     </div>
                   )}
@@ -648,6 +669,21 @@ export function ListingDetailsPage({ id }: { id: string }) {
                 </div>
               </div>
             </aside>
+
+            <div className="order-3 lg:order-none lg:col-span-2 lg:col-start-1">
+              <div className="rounded-2xl bg-white p-6 shadow-sm">
+                <h2 className="mb-4 text-xl font-bold">{text.similar}</h2>
+                {similar.length === 0 ? (
+                  <p className="text-sm text-gray-500">{text.noSimilar}</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    {similar.map((item) => (
+                      <SimilarCard key={item.id} item={item} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </main>

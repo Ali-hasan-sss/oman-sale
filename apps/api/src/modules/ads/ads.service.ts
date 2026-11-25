@@ -3,6 +3,8 @@ import { NotificationType } from '@prisma/client';
 import { AppEvents } from '../../shared/constants/events';
 import { ApiError } from '../../shared/utils/api-error';
 import { eventBus } from '../../shared/utils/event-bus';
+import { isMediaReference } from '../../shared/utils/media-reference';
+import { mediaStorage } from '../../shared/utils/media-storage';
 import { resolveAdMedia, resolveAdsMedia } from '../../shared/utils/resolve-entity-media';
 import { createSlug } from '../../shared/utils/slug';
 import type { ViewerContext } from '../../shared/utils/viewer-context';
@@ -140,13 +142,33 @@ export class AdsService {
     const ad = await adsRepository.findById(id);
     if (!ad) throw new ApiError(404, 'Ad not found');
     if (ad.userId !== userId) throw new ApiError(403, 'Only owner can delete ad');
-    return adsRepository.softDelete(id);
+    return this.softDeleteAndPurgeMedia(ad);
   }
 
   async deleteForAdmin(id: string) {
     const ad = await adsRepository.findById(id);
     if (!ad) throw new ApiError(404, 'Ad not found');
-    return adsRepository.softDelete(id);
+    return this.softDeleteAndPurgeMedia(ad);
+  }
+
+  private async softDeleteAndPurgeMedia(ad: { id: string; images?: Array<{ imageUrl: string }> }) {
+    const mediaRefs = (ad.images ?? []).map((image) => image.imageUrl).filter(Boolean);
+    const deleted = await adsRepository.softDelete(ad.id);
+    await this.purgeAdMedia(mediaRefs);
+    return deleted;
+  }
+
+  private async purgeAdMedia(mediaRefs: string[]) {
+    await Promise.all(
+      mediaRefs.map(async (ref) => {
+        if (!isMediaReference(ref)) return;
+        try {
+          await mediaStorage.delete(ref);
+        } catch (error) {
+          console.error('[ads] failed to delete media object', { ref, error });
+        }
+      })
+    );
   }
 
   async restoreForAdmin(id: string) {

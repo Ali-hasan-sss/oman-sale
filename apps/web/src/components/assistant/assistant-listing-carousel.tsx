@@ -11,7 +11,7 @@ type AssistantListingCarouselProps = {
   listings: AssistantListingCard[];
 };
 
-const placeholderImage = '/icon.png';
+const placeholderImage = '/logo.png';
 
 function formatPrice(price: number | null, currency: string, locale: string) {
   if (price === null) return locale === 'ar' ? 'اتفاق' : 'Negotiable';
@@ -30,12 +30,12 @@ export function AssistantListingCarousel({ listings }: AssistantListingCarouselP
           key={listing.id}
           className="flex w-[152px] shrink-0 snap-start flex-col overflow-hidden rounded-xl border border-[#E8E8E8] bg-white shadow-sm"
         >
-          <div className="relative aspect-[3/4] w-full bg-[#F5F5F5]">
+          <div className="relative aspect-[3/4] w-full bg-transparent">
             <Image
               src={listing.imageUrl || placeholderImage}
               alt={listing.title}
               fill
-              className="object-cover"
+              className={listing.imageUrl ? 'object-cover' : 'object-contain p-4'}
               sizes="152px"
             />
             {listing.isFeatured ? (

@@ -38,7 +38,9 @@ export function VerificationCodeInput({ disabled, onChange, value }: Verificatio
               disabled && styles.cellDisabled
             ]}
           >
-            <AppText style={styles.cellText}>{digit}</AppText>
+            <AppText style={styles.cellText} numberOfLines={1}>
+              {digit}
+            </AppText>
           </View>
         );
       })}
@@ -65,33 +67,36 @@ export function VerificationCodeInput({ disabled, onChange, value }: Verificatio
 
 const styles = StyleSheet.create({
   row: {
+    width: '100%',
+    alignSelf: 'stretch',
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
+    alignItems: 'stretch',
+    gap: 6,
     direction: 'ltr',
     writingDirection: 'ltr',
     position: 'relative'
   },
   cell: {
     flex: 1,
-    minWidth: 44,
-    height: 56,
-    borderWidth: 1,
+    // Critical: allow shrinking inside padded parents (Add Store verify box).
+    minWidth: 0,
+    height: 52,
+    borderWidth: 2,
     borderColor: colors.line,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    overflow: 'hidden'
   },
   cellActive: {
-    borderColor: colors.brand,
-    borderWidth: 2
+    borderColor: colors.brand
   },
   cellDisabled: {
     opacity: 0.6
   },
   cellText: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '900',
     color: colors.ink
   },

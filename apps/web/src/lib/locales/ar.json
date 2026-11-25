@@ -415,7 +415,7 @@
     "heroEmpty": "لا توجد شرائح. أضف شريحة لعرضها في الصفحة الرئيسية.",
     "heroImageUrl": "رابط صورة الخلفية",
     "heroImageUploadTitle": "اضغط لرفع صورة الشريحة",
-    "heroImageUploadHint": "JPG أو PNG أو WebP — يُضغط تلقائياً (حد أقصى 10MB)",
+    "heroImageUploadHint": "JPG أو PNG أو WebP — يُضغط تلقائياً (حد أقصى 25MB)",
     "heroImageUploading": "جاري رفع الصورة...",
     "heroImageCompressing": "جاري ضغط الصورة...",
     "heroImageUploadError": "تعذر رفع صورة الشريحة.",
@@ -484,7 +484,7 @@
     "tourismSaveError": "تعذر حفظ المعلم السياحي.",
     "tourismDeleteConfirm": "هل تريد حذف هذا المعلم السياحي؟",
     "tourismImageUploadTitle": "اضغط لرفع صورة المعلم",
-    "tourismImageUploadHint": "JPG أو PNG أو WebP — يُضغط تلقائياً (حد أقصى 10MB)",
+    "tourismImageUploadHint": "JPG أو PNG أو WebP — يُضغط تلقائياً (حد أقصى 25MB)",
     "tourismImageUploading": "جاري رفع الصورة...",
     "tourismImageCompressing": "جاري ضغط الصورة...",
     "tourismImageUploadError": "تعذر رفع صورة المعلم.",
@@ -597,7 +597,7 @@
     "emojiIconHint": "يمكنك اختيار أيقونة من القائمة أو لصق إيموجي/ستicker بدلاً منها.",
     "categoryIconImage": "صورة الفئة",
     "categoryIconImageUploadTitle": "اضغط لرفع صورة الفئة",
-    "categoryIconImageUploadHint": "JPG أو PNG أو WebP — يُضغط تلقائياً (حد أقصى 10MB)",
+    "categoryIconImageUploadHint": "JPG أو PNG أو WebP — يُضغط تلقائياً (حد أقصى 25MB)",
     "categoryIconImageUploading": "جاري رفع الصورة...",
     "categoryIconImageCompressing": "جاري ضغط الصورة...",
     "categoryIconImageUploadError": "تعذر رفع صورة الفئة.",
@@ -1012,6 +1012,19 @@
     "noListings": "لا توجد عروض نشطة في هذا المتجر بعد.",
     "loadMore": "تحميل المزيد"
   },
+  "sellerPublic": {
+    "loading": "جاري تحميل الملف...",
+    "notFound": "ملف البائع غير موجود أو غير متاح.",
+    "backHome": "العودة للرئيسية",
+    "sellerProfile": "ملف البائع",
+    "sellerListings": "عروض البائع",
+    "listings": "عرض",
+    "results": "عرض",
+    "memberSince": "عضو منذ",
+    "noListings": "لا توجد عروض نشطة لهذا البائع بعد.",
+    "loadMore": "تحميل المزيد"
+  },
+
   "articles": {
     "sectionLabel": "الأخبار",
     "sectionTitle": "أحدث المقالات",

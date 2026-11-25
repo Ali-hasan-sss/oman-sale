@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { EmptyState } from '../components/EmptyState';
 import { AppText } from '../components/AppText';
+import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
 import { rowDirection } from '../lib/layout-direction';
 import { useNotificationsStore } from '../stores/notifications-store';
@@ -9,6 +10,7 @@ import { colors } from '../theme';
 
 export function NotificationsScreen() {
   const { locale, t, isRtl } = useI18n();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const items = useNotificationsStore((state) => state.items);
   const unreadCount = useNotificationsStore((state) => state.unreadCount);
   const markRead = useNotificationsStore((state) => state.markRead);
@@ -24,6 +26,12 @@ export function NotificationsScreen() {
 
   return (
     <View style={styles.container}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }
+        ]}
+      >
       <View style={[styles.headerRow, rowDirection(isRtl)]}>
         <AppText style={styles.title}>{t.common.notifications}</AppText>
         {unreadCount > 0 ? (
@@ -33,7 +41,6 @@ export function NotificationsScreen() {
         ) : null}
       </View>
 
-      <ScrollView contentContainerStyle={styles.listContent}>
         {items.length === 0 ? (
           <EmptyState message={t.common.noNotifications} />
         ) : (
@@ -70,7 +77,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 18,
-    paddingTop: 8,
     paddingBottom: 12
   },
   title: {

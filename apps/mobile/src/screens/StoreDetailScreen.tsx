@@ -35,7 +35,7 @@ type StoreDetailScreenProps = {
 
 export function StoreDetailScreen({ slug, onListingPress }: StoreDetailScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const text = t.storePublic;
 
   const [store, setStore] = useState<PublicStore | null>(null);
@@ -123,7 +123,7 @@ export function StoreDetailScreen({ slug, onListingPress }: StoreDetailScreenPro
 
   if (!store) {
     return (
-      <View style={[styles.loaderWrap, { paddingBottom: scrollBottomPadding }]}>
+      <View style={[styles.loaderWrap, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}>
         <EmptyState message={error || text.notFound} />
       </View>
     );
@@ -136,7 +136,7 @@ export function StoreDetailScreen({ slug, onListingPress }: StoreDetailScreenPro
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingBottom: scrollBottomPadding }}
+      contentContainerStyle={{ paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }}
       refreshControl={
         <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} colors={[colors.brand]} tintColor={colors.brand} />
       }
@@ -167,7 +167,9 @@ export function StoreDetailScreen({ slug, onListingPress }: StoreDetailScreenPro
           )}
         </View>
         <View style={[styles.nameRow, rowDirection(isRtl)]}>
-          <AppText style={[styles.storeName, textAlign]}>{storeName}</AppText>
+          <AppText style={[styles.storeName, textAlign]} numberOfLines={1}>
+            {storeName}
+          </AppText>
           {store.trustBadgeApproved ? <VerifiedBadge size="md" /> : null}
         </View>
         {typeName ? (
@@ -206,7 +208,7 @@ export function StoreDetailScreen({ slug, onListingPress }: StoreDetailScreenPro
                 <AppText style={styles.ownerInitial}>{store.owner.fullName.slice(0, 1)}</AppText>
               </View>
             )}
-            <AppText style={[styles.ownerName, textAlign]}>
+            <AppText style={[styles.ownerName, textAlign]} numberOfLines={1}>
               {text.owner}: {store.owner.fullName}
             </AppText>
           </View>
@@ -300,6 +302,8 @@ const styles = StyleSheet.create({
     padding: 16
   },
   storeName: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 24,
     fontWeight: '900',
     color: colors.ink
@@ -400,6 +404,7 @@ const styles = StyleSheet.create({
   },
   ownerName: {
     flex: 1,
+    minWidth: 0,
     color: colors.muted,
     fontSize: 13
   },

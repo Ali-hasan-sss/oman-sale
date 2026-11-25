@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -12,28 +12,42 @@ import {
 import { AppText } from '../components/AppText';
 import { AppTextInput } from '../components/AppTextInput';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import {
+  EditListingModal,
+  ManagedListingCard,
+  PromoteListingModal
+} from '../components/listing-management';
 import { StoreTrustBadgePanel } from '../components/trust-badge/StoreTrustBadgePanel';
 import { SubscriptionRingGauge } from '../components/SubscriptionRingGauge';
+import { UploadProgressBar, type UploadProgressStage } from '../components/UploadProgressBar';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { ErrorNotice } from '../components/ErrorNotice';
 import { KeyboardAwareScrollView } from '../components/KeyboardAwareScrollView';
 import { MyStoreScreenSkeleton } from '../components/skeleton';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
+import { resolveApiErrorMessage } from '../lib/api-errors';
 import { rowDirection } from '../lib/layout-direction';
+import { resolveDeviceMediaUrl } from '../lib/media-url';
 import { requestBannerAd } from '../lib/banner-ad-nav';
 import { openWebPaymentPage } from '../lib/open-external-web';
 import { formatPlanVatBreakdown } from '../lib/plan-pricing';
 import { canActivateStorePlanWithoutPayment } from '../lib/store-plan-activation';
+import { MediaUploadCancelledError, uploadAdMedia } from '../services/media.service';
 import {
   canRenewActiveSubscriptionWithinWindow,
-  getEffectiveSubscriptionMaxListings,
   getListingsUsageColor,
   getSubscriptionPlanListingAllowance,
   getSubscriptionTimeUsage,
   getTimeUsageColor
 } from '../lib/subscription-usage';
 import { filterPlansForUpgrade, isPaidBillingOption } from '../lib/store-plan-upgrade';
+import {
+  deleteListingRequest,
+  markListingSoldRequest,
+  unmarkListingSoldRequest
+} from '../services/listings.service';
+import { fetchPromotionPlans, type PromotionPlan } from '../services/promotions.service';
 import {
   activateStorePaidRequest,
   deleteStoreRequest,
@@ -60,13 +74,20 @@ type MyStoreScreenProps = {
 
 export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: MyStoreScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const text = t.myStore;
 
   const [store, setStore] = useState<OwnerStore | null>(null);
   const [listings, setListings] = useState<Listing[]>([]);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [mediaTarget, setMediaTarget] = useState<'logo' | 'cover' | null>(null);
+  const [mediaStage, setMediaStage] = useState<UploadProgressStage>('idle');
+  const [mediaProgress, setMediaProgress] = useState(0);
+  const mediaSuccessTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mediaAbortRef = useRef<AbortController | null>(null);
   const [bioAr, setBioAr] = useState('');
   const [bioEn, setBioEn] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -81,6 +102,12 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
   const [error, setError] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editingListing, setEditingListing] = useState<Listing | null>(null);
+  const [promotingListing, setPromotingListing] = useState<Listing | null>(null);
+  const [deletingListing, setDeletingListing] = useState<Listing | null>(null);
+  const [isDeletingListing, setIsDeletingListing] = useState(false);
+  const [promotionPlans, setPromotionPlans] = useState<PromotionPlan[]>([]);
+  const offersText = t.myOffers;
 
   const activeSubscription = useMemo(() => {
     if (!store) return null;
@@ -96,16 +123,6 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
     );
   }, [store]);
 
-  const effectiveMaxListings = useMemo(() => {
-    if (!activeSubscription) return 0;
-    return getEffectiveSubscriptionMaxListings({
-      isTrial: activeSubscription.isTrial,
-      maxListings: activeSubscription.maxListings,
-      baselineListings: activeSubscription.baselineListings,
-      trialMaxListings: activeSubscription.plan?.trialMaxListings
-    });
-  }, [activeSubscription]);
-
   const planListingAllowance = useMemo(() => {
     if (!activeSubscription) return 0;
     return getSubscriptionPlanListingAllowance({
@@ -115,6 +132,7 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
     });
   }, [activeSubscription]);
 
+  const listingsUsedCount = store?.listingsConsumed ?? 0;
   const carriedOverListings = activeSubscription?.baselineListings ?? 0;
 
   const subscriptionTimeUsage = useMemo(() => {
@@ -202,9 +220,21 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
     }
   }, [text.loadError]);
 
+  const reloadStoreListings = useCallback(async () => {
+    if (!store?.id) return;
+    const items = await fetchStoreAds(store.id);
+    setListings(items);
+  }, [store?.id]);
+
   useEffect(() => {
     loadStore();
   }, [loadStore]);
+
+  useEffect(() => {
+    fetchPromotionPlans()
+      .then(setPromotionPlans)
+      .catch(() => setPromotionPlans([]));
+  }, [locale]);
 
   useEffect(() => {
     if (!showUpgradePanel || !store?.rootCategory?.id) return;
@@ -217,17 +247,71 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
     }
   }, [activeSubscription?.billingPeriod]);
 
+  const isMediaBusy = mediaStage === 'uploading' || mediaStage === 'processing';
+
+  const cancelMediaUpload = () => {
+    mediaAbortRef.current?.abort();
+    mediaAbortRef.current = null;
+    setMediaTarget(null);
+    setMediaStage('idle');
+    setMediaProgress(0);
+    setLogoPreview(null);
+    setCoverPreview(null);
+  };
+
   const pickImage = async (target: 'logo' | 'cover') => {
+    if (isMediaBusy) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
-      base64: true
+      quality: 0.8
     });
-    if (result.canceled || !result.assets[0]?.base64) return;
-    const mime = result.assets[0].mimeType ?? 'image/jpeg';
-    const dataUrl = `data:${mime};base64,${result.assets[0].base64}`;
-    if (target === 'logo') setLogoUrl(dataUrl);
-    else setCoverUrl(dataUrl);
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    setError('');
+    if (mediaSuccessTimer.current) clearTimeout(mediaSuccessTimer.current);
+    setMediaTarget(target);
+    setMediaProgress(0);
+    if (target === 'logo') setLogoPreview(asset.uri);
+    else setCoverPreview(asset.uri);
+
+    const controller = new AbortController();
+    mediaAbortRef.current = controller;
+
+    try {
+      const media = await uploadAdMedia({
+        uri: asset.uri,
+        name: asset.fileName || `store-${target}-${Date.now()}.jpg`,
+        mimeType: asset.mimeType || 'image/jpeg',
+        size: asset.fileSize,
+        kind: 'image',
+        folder: 'stores',
+        signal: controller.signal,
+        onStageChange: setMediaStage,
+        onProgress: setMediaProgress
+      });
+      if (target === 'logo') setLogoUrl(media.key);
+      else setCoverUrl(media.key);
+      setMediaStage('success');
+      setMediaProgress(1);
+      mediaSuccessTimer.current = setTimeout(() => {
+        setMediaTarget(null);
+        setMediaStage('idle');
+        setMediaProgress(0);
+        setLogoPreview(null);
+        setCoverPreview(null);
+      }, 1600);
+    } catch (caught) {
+      setMediaTarget(null);
+      setMediaStage('idle');
+      setMediaProgress(0);
+      if (target === 'logo') setLogoPreview(null);
+      else setCoverPreview(null);
+      if (!(caught instanceof MediaUploadCancelledError)) {
+        setError(text.saveError);
+      }
+    } finally {
+      mediaAbortRef.current = null;
+    }
   };
 
   const saveStore = async () => {
@@ -290,6 +374,33 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
     });
   };
 
+  const toggleListingSold = async (listing: Listing) => {
+    setError('');
+    try {
+      if (listing.isSold) await unmarkListingSoldRequest(listing.id);
+      else await markListingSoldRequest(listing.id);
+      await reloadStoreListings();
+    } catch {
+      setError(offersText.actionError);
+    }
+  };
+
+  const confirmDeleteListing = async () => {
+    if (!deletingListing) return;
+    setIsDeletingListing(true);
+    setError('');
+    try {
+      await deleteListingRequest(deletingListing.id);
+      setDeletingListing(null);
+      await reloadStoreListings();
+      await loadStore();
+    } catch {
+      setError(offersText.actionError);
+    } finally {
+      setIsDeletingListing(false);
+    }
+  };
+
   const deleteStore = async () => {
     if (!store) return;
     setIsDeleting(true);
@@ -299,8 +410,8 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
       setShowDeleteConfirm(false);
       setMessage(text.deleted);
       await loadStore();
-    } catch {
-      setError(text.deleteError);
+    } catch (caught) {
+      setError(resolveApiErrorMessage(caught, {}, text.deleteError));
       setShowDeleteConfirm(false);
     } finally {
       setIsDeleting(false);
@@ -312,7 +423,7 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
 
   if (isLoading) {
     return (
-      <KeyboardAwareScrollView contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}>
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}>
         <MyStoreScreenSkeleton />
       </KeyboardAwareScrollView>
     );
@@ -330,7 +441,7 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
   }
 
   return (
-    <KeyboardAwareScrollView contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}>
+    <KeyboardAwareScrollView contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}>
       <AppText style={[styles.title, textAlign]}>{text.title}</AppText>
       <AppText style={[styles.subtitle, textAlign]}>{text.subtitle}</AppText>
 
@@ -342,40 +453,78 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
       ) : null}
 
       <View style={styles.coverWrap}>
-        {coverUrl ? <Image source={{ uri: coverUrl }} style={styles.cover} /> : null}
-        {!coverUrl ? (
+        {coverPreview || coverUrl ? (
+          <Image
+            source={{ uri: coverPreview || resolveDeviceMediaUrl(coverUrl) || coverUrl || undefined }}
+            style={styles.cover}
+          />
+        ) : (
           <View style={styles.coverPlaceholder}>
             <Ionicons name="image-outline" size={28} color={colors.muted} />
           </View>
-        ) : null}
-        <Pressable style={[styles.coverBtn, isRtl ? styles.coverBtnRtlEnd : styles.coverBtnLtrEnd]} onPress={() => pickImage('cover')}>
+        )}
+        <Pressable
+          style={[styles.coverBtn, isRtl ? styles.coverBtnRtlEnd : styles.coverBtnLtrEnd]}
+          onPress={() => void pickImage('cover')}
+          disabled={isMediaBusy}
+        >
           <AppText style={styles.coverBtnText}>{text.changeCover}</AppText>
         </Pressable>
       </View>
 
       <View style={[styles.logoRow, rowDirection(isRtl)]}>
         <View style={styles.logoWrap}>
-          {logoUrl ? (
-            <Image source={{ uri: logoUrl }} style={styles.logo} />
+          {logoPreview || logoUrl ? (
+            <Image
+              source={{ uri: logoPreview || resolveDeviceMediaUrl(logoUrl) || logoUrl || undefined }}
+              style={styles.logo}
+            />
           ) : (
             <Ionicons name="storefront-outline" size={28} color={colors.brand} />
           )}
         </View>
-        <Pressable style={styles.secondaryButton} onPress={() => pickImage('logo')}>
+        <Pressable style={styles.secondaryButton} onPress={() => void pickImage('logo')} disabled={isMediaBusy}>
           <AppText style={styles.secondaryButtonText}>{text.changeLogo}</AppText>
         </Pressable>
       </View>
+      {mediaTarget && mediaStage !== 'idle' ? (
+        <View style={styles.mediaProgress}>
+          <UploadProgressBar
+            stage={mediaStage}
+            ratio={mediaProgress}
+            uploadingLabel={text.uploading}
+            processingLabel={text.processing}
+            cancelLabel={text.cancelUpload}
+            uploadedLabel={text.uploaded}
+            onCancel={isMediaBusy ? cancelMediaUpload : undefined}
+          />
+        </View>
+      ) : null}
 
       <View style={[styles.nameRow, rowDirection(isRtl)]}>
-        <AppText style={[styles.storeName, textAlign]}>{storeName}</AppText>
+        <AppText style={[styles.storeName, styles.nameRowText, textAlign]} numberOfLines={1}>
+          {storeName}
+        </AppText>
         {store.trustBadgeApproved ? <VerifiedBadge size="md" /> : null}
       </View>
 
       <AppText style={[styles.fieldLabel, textAlign]}>{text.bioAr}</AppText>
-      <AppTextInput value={bioAr} onChangeText={setBioAr} multiline style={[styles.input, styles.textArea, textAlign]} />
+      <AppTextInput
+        value={bioAr}
+        onChangeText={setBioAr}
+        multiline
+        direction="rtl"
+        style={[styles.input, styles.textArea]}
+      />
 
       <AppText style={[styles.fieldLabel, textAlign]}>{text.bioEn}</AppText>
-      <AppTextInput value={bioEn} onChangeText={setBioEn} multiline style={[styles.input, styles.textArea, styles.ltrField]} />
+      <AppTextInput
+        value={bioEn}
+        onChangeText={setBioEn}
+        multiline
+        direction="ltr"
+        style={[styles.input, styles.textArea]}
+      />
 
       <Pressable style={[styles.primaryButton, isSaving && styles.buttonDisabled]} onPress={saveStore} disabled={isSaving}>
         {isSaving ? <ActivityIndicator color="#fff" /> : <AppText style={styles.primaryButtonText}>{text.save}</AppText>}
@@ -396,7 +545,7 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
               {text.endsAt}: {activeSubscription.endsAt ? new Date(activeSubscription.endsAt).toLocaleDateString() : '-'}
             </AppText>
             <AppText style={[styles.meta, textAlign]}>
-              {text.maxListings}: {effectiveMaxListings}
+              {text.maxListings}: {planListingAllowance}
               {activeSubscription.isTrial ? ` (${text.statusTrial})` : ''}
             </AppText>
             {activeSubscription.isTrial ? (
@@ -406,19 +555,20 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
             ) : null}
             {carriedOverListings > 0 ? (
               <AppText style={[styles.trialHint, textAlign]}>
-                {text.listingsBaselineHint}: {carriedOverListings} + {text.listingsPlanAllowanceHint}: {planListingAllowance} = {text.listingsTotalHint}: {effectiveMaxListings}
+                {text.listingsBaselineHint}: {carriedOverListings} • {text.listingsPlanAllowanceHint}: {planListingAllowance}
               </AppText>
             ) : null}
+            <AppText style={[styles.trialHint, textAlign]}>{text.listingsSlotsStickyHint}</AppText>
             <View style={[styles.gaugeRow, rowDirection(isRtl)]}>
               <SubscriptionRingGauge
                 title={text.listingsUsage}
-                used={listings.length}
-                total={effectiveMaxListings}
+                used={listingsUsedCount}
+                total={planListingAllowance}
                 usedLabel={text.listingsConsumed}
                 remainingLabel={text.listingsRemaining}
-                centerValue={`${Math.max(effectiveMaxListings - listings.length, 0)}`}
+                centerValue={`${Math.max(planListingAllowance - listingsUsedCount, 0)}`}
                 centerSub={text.listingsRemaining}
-                accentColor={getListingsUsageColor(listings.length, effectiveMaxListings)}
+                accentColor={getListingsUsageColor(listingsUsedCount, planListingAllowance)}
               />
               {subscriptionTimeUsage ? (
                 <SubscriptionRingGauge
@@ -594,26 +744,75 @@ export function MyStoreScreen({ onCreateStore, onOpenListing, onAddListing }: My
 
       <StoreTrustBadgePanel storeId={store.id} />
 
-      <View style={styles.card}>
+      <View style={styles.listingsSection}>
         <View style={[styles.listingsHeader, rowDirection(isRtl)]}>
-          <AppText style={[styles.cardTitle, textAlign]}>{text.storeListings}</AppText>
+          <AppText style={[styles.cardTitle, styles.listingsHeaderTitle, textAlign]} numberOfLines={1}>
+            {text.storeListings}
+          </AppText>
           <Pressable style={styles.addListingButton} onPress={onAddListing}>
             <AppText style={styles.addListingButtonText}>{text.addListing}</AppText>
           </Pressable>
         </View>
         {listings.length === 0 ? (
-          <AppText style={[styles.meta, textAlign]}>{text.noListings}</AppText>
+          <View style={styles.card}>
+            <AppText style={[styles.meta, textAlign]}>{text.noListings}</AppText>
+          </View>
         ) : (
           listings.map((listing) => (
-            <Pressable key={listing.id} style={styles.listingRow} onPress={() => onOpenListing(listing.id)}>
-              <AppText style={[styles.listingTitle, textAlign]} numberOfLines={1}>
-                {listing.title}
-              </AppText>
-              <AppText style={[styles.meta, textAlign]}>{listing.price ? `${listing.price} ${listing.currency}` : '-'}</AppText>
-            </Pressable>
+            <ManagedListingCard
+              key={listing.id}
+              listing={listing}
+              onView={() => onOpenListing(listing.id)}
+              onEdit={() => setEditingListing(listing)}
+              onPromote={() => setPromotingListing(listing)}
+              onToggleSold={() => void toggleListingSold(listing)}
+              onDelete={() => setDeletingListing(listing)}
+            />
           ))
         )}
       </View>
+
+      {editingListing ? (
+        <EditListingModal
+          listing={editingListing}
+          onClose={() => setEditingListing(null)}
+          onSaved={async () => {
+            setEditingListing(null);
+            setMessage(offersText.updateSuccess);
+            await reloadStoreListings();
+          }}
+          onError={() => setError(offersText.actionError)}
+        />
+      ) : null}
+
+      {promotingListing ? (
+        <PromoteListingModal
+          listing={promotingListing}
+          plans={promotionPlans}
+          onClose={() => setPromotingListing(null)}
+          onSaved={async () => {
+            setPromotingListing(null);
+            setMessage(offersText.promoteSuccess);
+            await reloadStoreListings();
+          }}
+          onPaymentOpened={() => {
+            setPromotingListing(null);
+            setMessage(offersText.paymentOpened);
+          }}
+          onError={() => setError(offersText.actionError)}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        visible={Boolean(deletingListing)}
+        title={offersText.confirmDeleteTitle}
+        message={offersText.confirmDeleteDescription}
+        confirmLabel={isDeletingListing ? offersText.saving : offersText.confirmDeleteAction}
+        cancelLabel={text.cancel}
+        destructive
+        onConfirm={() => void confirmDeleteListing()}
+        onCancel={() => setDeletingListing(null)}
+      />
 
       <ConfirmDialog
         visible={showDeleteConfirm}
@@ -654,6 +853,7 @@ const styles = StyleSheet.create({
     right: 12
   },
   coverBtnText: { fontWeight: '700', color: colors.brandDark, fontSize: 12 },
+  mediaProgress: { marginTop: 12, marginBottom: 4 },
   logoRow: { alignItems: 'center', gap: 12, marginTop: -28, paddingHorizontal: 8 },
   logoWrap: {
     width: 72,
@@ -670,6 +870,7 @@ const styles = StyleSheet.create({
   logo: { width: '100%', height: '100%' },
   storeName: { fontSize: 20, fontWeight: '800', color: colors.ink, marginTop: 8 },
   nameRow: { alignItems: 'center', gap: 8, marginTop: 8 },
+  nameRowText: { flex: 1, minWidth: 0 },
   gaugeRow: { gap: 10, marginTop: 12 },
   fieldLabel: { fontWeight: '700', color: colors.ink, marginTop: 8 },
   input: {
@@ -709,7 +910,9 @@ const styles = StyleSheet.create({
     ...shadow
   },
   cardTitle: { fontSize: 18, fontWeight: '800', color: colors.ink },
-  listingsHeader: { alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
+  listingsSection: { gap: 4 },
+  listingsHeader: { alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8, paddingHorizontal: 2 },
+  listingsHeaderTitle: { flex: 1, minWidth: 0 },
   addListingButton: { backgroundColor: colors.brandSoft, borderRadius: radius.md, paddingHorizontal: 12, paddingVertical: 8 },
   addListingButtonText: { color: colors.brandDark, fontWeight: '800', fontSize: 12 },
   statusBadge: { color: colors.brandDark, fontWeight: '700' },
@@ -757,12 +960,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingVertical: 14,
     alignItems: 'center'
-  },
-  listingRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-    paddingTop: 10,
-    marginTop: 4
   },
   listingTitle: { fontWeight: '700', color: colors.ink },
   subscriptionRow: {

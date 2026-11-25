@@ -11,6 +11,7 @@ import { AdminStoresTableSkeleton } from '@/components/admin/admin-stores-table-
 import { SubscriptionRingGauge } from '@/components/stores/subscription-ring-gauge';
 import { VerifiedEntityAvatar } from '@/components/trust-badge/verified-entity-avatar';
 import { adminApi } from '@/lib/admin-auth';
+import { resolveApiErrorMessage } from '@/lib/api-errors';
 import { resolveMediaUrl } from '@/lib/media-url';
 import { useI18n } from '@/lib/i18n';
 import { getStoreLocationLabel, getWilayahsForGovernorate, omanGovernorates } from '@/lib/oman-locations';
@@ -21,8 +22,8 @@ import {
 } from '@/lib/store-billing-period';
 import {
   canRenewActiveSubscriptionWithinWindow,
-  getEffectiveSubscriptionMaxListings,
   getListingsUsageColor,
+  getSubscriptionPlanListingAllowance,
   getSubscriptionTimeUsage,
   getTimeUsageColor
 } from '@/lib/subscription-usage';
@@ -67,6 +68,7 @@ type AdminStore = {
   isActive: boolean;
   accessStatus: 'ACTIVE' | 'TRIAL' | 'TRIAL_EXPIRED' | 'SUBSCRIPTION_EXPIRED' | 'DISABLED';
   listingsCount: number;
+  listingsConsumed?: number;
   createdAt: string;
   trustBadgeApproved?: boolean;
   trustBadgeStatus?: string;
@@ -334,8 +336,8 @@ export function AdminStoresManagement() {
       if (detailStore?.id === deleteTarget.id) setDetailStore(null);
       if (storeDetail?.id === deleteTarget.id) setStoreDetail(null);
       await loadStores();
-    } catch {
-      setActionError(text.deleteError);
+    } catch (caught) {
+      setActionError(resolveApiErrorMessage(caught, {}, text.deleteError));
     } finally {
       setIsDeleting(false);
     }
@@ -351,14 +353,13 @@ export function AdminStoresManagement() {
     [detailStore]
   );
 
-  const detailListingsUsed = detailStore?.listingsCount ?? 0;
+  const detailListingsUsed = detailStore?.listingsConsumed ?? detailStore?.listingsCount ?? 0;
 
-  const detailEffectiveMaxListings = useMemo(() => {
+  const detailPlanListingAllowance = useMemo(() => {
     if (!detailActiveSubscription) return 0;
-    return getEffectiveSubscriptionMaxListings({
+    return getSubscriptionPlanListingAllowance({
       isTrial: detailActiveSubscription.isTrial,
       maxListings: detailActiveSubscription.maxListings,
-      baselineListings: detailActiveSubscription.baselineListings,
       trialMaxListings: detailActiveSubscription.plan?.trialMaxListings
     });
   }, [detailActiveSubscription]);
@@ -906,12 +907,12 @@ export function AdminStoresManagement() {
                       <SubscriptionRingGauge
                         title={text.listingsUsage}
                         used={detailListingsUsed}
-                        total={detailEffectiveMaxListings}
+                        total={detailPlanListingAllowance}
                         usedLabel={text.listingsConsumed}
                         remainingLabel={text.listingsRemaining}
-                        centerValue={`${Math.max(detailEffectiveMaxListings - detailListingsUsed, 0)}`}
+                        centerValue={`${Math.max(detailPlanListingAllowance - detailListingsUsed, 0)}`}
                         centerSub={text.listingsRemaining}
-                        accentColor={getListingsUsageColor(detailListingsUsed, detailEffectiveMaxListings)}
+                        accentColor={getListingsUsageColor(detailListingsUsed, detailPlanListingAllowance)}
                       />
                       {detailSubscriptionTimeUsage ? (
                         <SubscriptionRingGauge

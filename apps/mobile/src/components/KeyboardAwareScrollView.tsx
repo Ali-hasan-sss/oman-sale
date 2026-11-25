@@ -1,15 +1,11 @@
 import {
   createContext,
   forwardRef,
-  useCallback,
   useContext,
-  useImperativeHandle,
-  useRef,
   type ReactNode
 } from 'react';
 import {
   Platform,
-  ScrollView,
   type NativeSyntheticEvent,
   type ScrollView as ScrollViewType,
   type ScrollViewProps,
@@ -17,11 +13,13 @@ import {
   type TargetedEvent,
   type ViewStyle
 } from 'react-native';
+import { KeyboardAwareScrollView as KCKeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 type ScrollIntoViewHandler = (event: NativeSyntheticEvent<TargetedEvent>) => void;
 
 const KeyboardAwareScrollContext = createContext<ScrollIntoViewHandler | null>(null);
 
+/** @deprecated Library scrolls on focus/keyboard show; kept for AppTextInput compatibility. */
 export function useKeyboardAwareScrollHandler() {
   return useContext(KeyboardAwareScrollContext);
 }
@@ -29,12 +27,18 @@ export function useKeyboardAwareScrollHandler() {
 type KeyboardAwareScrollViewProps = ScrollViewProps & {
   contentContainerStyle?: StyleProp<ViewStyle>;
   children?: ReactNode;
-  /** Extra space above the keyboard when scrolling a focused field into view */
+  /** Space between the focused field and the keyboard top edge. */
   focusScrollPadding?: number;
-  /** Disable scroll keyboard insets when a fixed bottom composer handles lifting */
+  /** Disable extra bottom inset when a fixed bottom composer handles lifting. */
   disableKeyboardInset?: boolean;
 };
 
+const noopScrollIntoView: ScrollIntoViewHandler = () => undefined;
+
+/**
+ * Form scroll view that lifts the focused input as soon as the keyboard opens
+ * (not only after the first keystroke), via react-native-keyboard-controller.
+ */
 export const KeyboardAwareScrollView = forwardRef<ScrollViewType, KeyboardAwareScrollViewProps>(
   function KeyboardAwareScrollView(
     {
@@ -46,37 +50,19 @@ export const KeyboardAwareScrollView = forwardRef<ScrollViewType, KeyboardAwareS
     },
     ref
   ) {
-    const scrollRef = useRef<ScrollViewType>(null);
-    const adjustKeyboardInsets = Platform.OS === 'ios' && !disableKeyboardInset;
-
-    useImperativeHandle(ref, () => scrollRef.current as ScrollViewType);
-
-    const scrollFocusedIntoView = useCallback<ScrollIntoViewHandler>(
-      (event) => {
-        const target = event.target;
-        const scrollView = scrollRef.current;
-        if (!target || !scrollView) return;
-
-        const responder = scrollView.getScrollResponder?.();
-        if (responder?.scrollResponderScrollNativeHandleToKeyboard) {
-          responder.scrollResponderScrollNativeHandleToKeyboard(target, focusScrollPadding, true);
-        }
-      },
-      [focusScrollPadding]
-    );
-
     return (
-      <KeyboardAwareScrollContext.Provider value={scrollFocusedIntoView}>
-        <ScrollView
-          ref={scrollRef}
-          automaticallyAdjustKeyboardInsets={adjustKeyboardInsets}
+      <KeyboardAwareScrollContext.Provider value={noopScrollIntoView}>
+        <KCKeyboardAwareScrollView
+          ref={ref as never}
+          bottomOffset={focusScrollPadding}
+          extraKeyboardSpace={disableKeyboardInset ? 0 : 16}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           contentContainerStyle={contentContainerStyle}
           {...scrollProps}
         >
           {children}
-        </ScrollView>
+        </KCKeyboardAwareScrollView>
       </KeyboardAwareScrollContext.Provider>
     );
   }

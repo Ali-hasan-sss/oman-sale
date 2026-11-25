@@ -1,7 +1,7 @@
-import { Dimensions, ScrollView, StyleSheet, View } from 'react-native';
+import { Dimensions, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Skeleton } from './Skeleton';
-import { colors, radius } from '../../theme';
+import { colors, radius, shadow } from '../../theme';
 
 export function ListingCardSkeleton({ layout = 'vertical' }: { layout?: 'vertical' | 'horizontal' }) {
   const horizontal = layout === 'horizontal';
@@ -11,8 +11,12 @@ export function ListingCardSkeleton({ layout = 'vertical' }: { layout?: 'vertica
       <Skeleton width="100%" height={horizontal ? 152 : 180} borderRadius={0} />
       <View style={styles.listingBody}>
         <Skeleton width="88%" height={16} />
-        <Skeleton width="55%" height={18} style={styles.gapSm} />
-        <Skeleton width="70%" height={13} style={styles.gapSm} />
+        <View style={styles.listingStoreRow}>
+          <Skeleton width={24} height={24} borderRadius={12} />
+          <Skeleton width={96} height={12} />
+        </View>
+        <Skeleton width="42%" height={18} style={styles.gapSm} />
+        <Skeleton width="62%" height={12} style={styles.gapSm} />
       </View>
     </View>
   );
@@ -56,16 +60,73 @@ export function CategoryChipsSkeleton({ count = 5 }: { count?: number }) {
   );
 }
 
+/** Matches `HomeCategoriesSection` 2-column cards (not the old horizontal chips). */
+export function HomeCategoriesGridSkeleton({ count = 4 }: { count?: number }) {
+  const { width } = useWindowDimensions();
+  const cardWidth = (width - 32 - 12) / 2;
+
+  return (
+    <View style={styles.categoryGrid}>
+      {Array.from({ length: count }).map((_, index) => (
+        <View key={index} style={[styles.categoryCard, { width: cardWidth }]}>
+          <Skeleton width="72%" height={15} />
+          <Skeleton width="38%" height={11} style={styles.gapXs} />
+          <View style={styles.categoryIconSlot}>
+            <Skeleton width={56} height={56} borderRadius={14} />
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function HeroBannerSkeleton({ height = 120 }: { height?: number }) {
-  return <Skeleton width="100%" height={height} borderRadius={radius.md} />;
+  return (
+    <View style={[styles.heroBannerShell, { height }]}>
+      <Skeleton width="100%" height={height} borderRadius={radius.lg} />
+    </View>
+  );
 }
 
 export function HomeHeroSkeleton({ height = 220, embedded = false }: { height?: number; embedded?: boolean }) {
   return (
-    <View style={[embedded ? styles.homeHeroEmbedded : styles.homeHero, !embedded && { height }]}>
-      <Skeleton width="75%" height={28} borderRadius={radius.sm} />
-      <Skeleton width="92%" height={16} style={styles.gapSm} />
-      <Skeleton width="40%" height={44} borderRadius={radius.pill} style={styles.gapMd} />
+    <View style={[embedded ? styles.homeHeroEmbedded : styles.homeHero, !embedded && { height }, embedded && { minHeight: height }]}>
+      <View style={styles.homeHeroCopy}>
+        <Skeleton width={148} height={28} borderRadius={radius.sm} />
+        <Skeleton width="78%" height={22} style={styles.gapSm} />
+        <Skeleton width="92%" height={14} style={styles.gapSm} />
+        <View style={styles.homeHeroCtas}>
+          <Skeleton width={120} height={44} borderRadius={radius.pill} />
+          <Skeleton width={108} height={44} borderRadius={radius.pill} />
+        </View>
+      </View>
+      <Skeleton width="100%" height={embedded ? 220 : 160} borderRadius={radius.lg} style={styles.gapMd} />
+    </View>
+  );
+}
+
+/** Matches `ArticleCard` on the home news strip. */
+export function HomeArticleCardSkeleton() {
+  return (
+    <View style={styles.articleCard}>
+      <Skeleton width="100%" height={176} borderRadius={0} />
+      <View style={styles.articleBody}>
+        <Skeleton width={84} height={22} borderRadius={radius.pill} />
+        <Skeleton width="92%" height={18} style={styles.gapSm} />
+        <Skeleton width="100%" height={13} style={styles.gapSm} />
+        <Skeleton width="88%" height={13} style={styles.gapXs} />
+        <Skeleton width="36%" height={11} style={styles.gapSm} />
+      </View>
+    </View>
+  );
+}
+
+export function HomeArticlesSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <View>
+      {Array.from({ length: count }).map((_, index) => (
+        <HomeArticleCardSkeleton key={index} />
+      ))}
     </View>
   );
 }
@@ -310,8 +371,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     overflow: 'hidden',
     marginBottom: 14,
-    borderWidth: 1,
-    borderColor: colors.line
+    ...shadow
   },
   listingCardHorizontal: {
     width: 268,
@@ -319,6 +379,13 @@ const styles = StyleSheet.create({
   },
   listingBody: {
     padding: 14
+  },
+  listingStoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 4
   },
   horizontalRow: {
     flexDirection: 'row',
@@ -330,22 +397,67 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 8
   },
-  homeHero: {
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 20,
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12
+  },
+  categoryCard: {
+    height: 150,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    padding: 14,
+    backgroundColor: colors.surface,
+    ...shadow
+  },
+  categoryIconSlot: {
+    position: 'absolute',
+    end: 14,
+    bottom: 12
+  },
+  heroBannerShell: {
+    width: '100%',
     borderRadius: radius.lg,
-    backgroundColor: colors.brandSoft,
-    justifyContent: 'flex-end',
-    borderWidth: 1,
-    borderColor: colors.line
+    overflow: 'hidden',
+    backgroundColor: colors.brandSoft
+  },
+  homeHero: {
+    marginHorizontal: 0,
+    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 16,
+    backgroundColor: colors.background,
+    justifyContent: 'flex-start'
   },
   homeHeroEmbedded: {
     flex: 1,
     width: '100%',
-    padding: 20,
-    backgroundColor: colors.brandSoft,
-    justifyContent: 'flex-end'
+    paddingHorizontal: 16,
+    paddingTop: 24,
+    paddingBottom: 16,
+    backgroundColor: colors.background,
+    justifyContent: 'flex-start'
+  },
+  homeHeroCopy: {
+    marginBottom: 8
+  },
+  homeHeroCtas: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14
+  },
+  articleCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 24,
+    overflow: 'hidden',
+    marginBottom: 16,
+    ...shadow
+  },
+  articleBody: {
+    paddingHorizontal: 18,
+    paddingTop: 14,
+    paddingBottom: 16
   },
   chatRow: {
     flexDirection: 'row',
@@ -355,8 +467,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: 14,
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: colors.line
+    ...shadow
   },
   chatBody: {
     flex: 1
@@ -390,8 +501,7 @@ const styles = StyleSheet.create({
     padding: 10,
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line
+    ...shadow
   },
   adCardBody: {
     flex: 1
@@ -438,8 +548,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 16,
-    borderWidth: 1,
-    borderColor: colors.line
+    ...shadow
   },
   profileCardHeader: {
     flexDirection: 'row',
@@ -511,8 +620,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 16,
-    borderWidth: 1,
-    borderColor: colors.line,
+    ...shadow,
     gap: 4
   },
   myStoreListingRow: {

@@ -19,6 +19,7 @@ export type ScreenName =
   | 'categoryOffers'
   | 'storesBrowse'
   | 'storeDetail'
+  | 'sellerProfile'
   | 'search'
   | 'notifications'
   | 'news'
@@ -38,6 +39,7 @@ export type User = {
   bio?: string | null;
   role?: string;
   avatar?: string | null;
+  coverUrl?: string | null;
   profileCompleted?: boolean;
   isBlocked?: boolean;
   isActive?: boolean;
@@ -113,6 +115,15 @@ export type ChatAd = {
   wilayah?: string | null;
   area?: string | null;
   images?: Array<{ imageUrl: string }>;
+  store?: {
+    id: string;
+    nameAr: string;
+    nameEn: string;
+    slug: string;
+    logoUrl?: string | null;
+    phone?: string | null;
+    trustBadgeApproved?: boolean;
+  } | null;
 };
 
 export type ChatMessage = {

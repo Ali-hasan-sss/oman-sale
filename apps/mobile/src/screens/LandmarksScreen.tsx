@@ -17,7 +17,7 @@ type LandmarksScreenProps = {
 export function LandmarksScreen({ onOpenLandmark }: LandmarksScreenProps) {
   const { locale, t, isRtl } = useI18n();
   const text = t.landmark;
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const preservedScroll = usePreservedScroll('landmarks');
   const { width } = useWindowDimensions();
   const cardWidth = Math.max(width - 32, 0);
@@ -53,7 +53,7 @@ export function LandmarksScreen({ onOpenLandmark }: LandmarksScreenProps) {
       onContentSizeChange={preservedScroll.onContentSizeChange}
       scrollEventThrottle={preservedScroll.scrollEventThrottle}
       style={preservedScroll.hiddenStyle}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl

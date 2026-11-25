@@ -19,6 +19,9 @@ const userSummarySelect = {
   fullName: true,
   phone: true,
   avatar: true,
+  coverUrl: true,
+  createdAt: true,
+  isBlocked: true,
   trustBadgeStatus: true
 } satisfies Prisma.UserSelect;
 
@@ -460,7 +463,25 @@ export class AdsRepository {
   }
 
   softDelete(id: string) {
-    return prisma.ad.update({ where: { id }, data: { deletedAt: new Date(), status: 'ARCHIVED' } });
+    const now = new Date();
+
+    return prisma.$transaction(async (tx) => {
+      await tx.adImage.updateMany({
+        where: { adId: id, deletedAt: null },
+        data: { deletedAt: now }
+      });
+
+      // Stop promotion expiry / renewal reminder emails (esp. store-less quick listings).
+      await tx.adPromotion.updateMany({
+        where: { adId: id, deletedAt: null },
+        data: { deletedAt: now, isActive: false }
+      });
+
+      return tx.ad.update({
+        where: { id },
+        data: { deletedAt: now, status: 'ARCHIVED', isActive: false }
+      });
+    });
   }
 
   restore(id: string) {

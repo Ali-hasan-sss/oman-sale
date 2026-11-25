@@ -29,6 +29,7 @@ export function FavoriteButton({ adId, className, iconSize = 18, initialFavorite
   const toggleFavorite = async (event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (isSaving) return;
 
     const token = getUserAccessToken();
     if (!token) {
@@ -59,8 +60,8 @@ export function FavoriteButton({ adId, className, iconSize = 18, initialFavorite
     <button
       aria-label={m.common.favorite}
       className={className}
-      disabled={isSaving}
       onClick={toggleFavorite}
+      onPointerDown={(event) => event.stopPropagation()}
       type="button"
     >
       <Heart

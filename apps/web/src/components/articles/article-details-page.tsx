@@ -167,7 +167,7 @@ export function ArticleDetailsPage({ slug }: ArticleDetailsPageProps) {
                         activeIndex === index ? 'border-brand-500 ring-2 ring-brand-200' : 'border-transparent hover:border-slate-200'
                       }`}
                     >
-                      <img src={image} alt="" className="h-full w-full object-cover" />
+                      <img src={image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     </button>
                   ))}
                 </div>

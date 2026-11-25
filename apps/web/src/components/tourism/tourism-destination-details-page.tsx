@@ -132,7 +132,7 @@ export function TourismDestinationDetailsPage({ destinationId }: { destinationId
           className={`h-full w-full ${hasGallery ? 'cursor-zoom-in' : 'cursor-default'}`}
           aria-label={hasGallery ? galleryHint : undefined}
         >
-          <img src={image} alt={title} className="h-full w-full object-cover" />
+          <img src={image} alt={title} loading="eager" decoding="async" className="h-full w-full object-cover" />
         </button>
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
         <div className="pointer-events-none absolute bottom-8 right-8">

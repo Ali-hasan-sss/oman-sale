@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText } from './AppText';
+import { LazyRemoteImage } from './LazyRemoteImage';
 import { PrimaryButton } from './PrimaryButton';
 import { StoreCirclesSkeleton } from './skeleton';
 import { SectionTitle } from './SectionTitle';
@@ -77,7 +78,7 @@ export function HomeStoresSection({ onBrowseStores, onStorePress }: HomeStoresSe
               >
                 <View style={styles.avatarWrap}>
                   {store.logoUrl ? (
-                    <Image source={{ uri: store.logoUrl }} style={styles.avatar} />
+                    <LazyRemoteImage uri={store.logoUrl} style={styles.avatar} />
                   ) : (
                     <Image source={fallbackLogo} style={styles.avatarFallback} resizeMode="contain" />
                   )}

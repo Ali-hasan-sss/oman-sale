@@ -1,10 +1,12 @@
 import { type ReactNode } from 'react';
 import { Platform, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import {
   KeyboardAvoidingView as KCKeyboardAvoidingView,
   KeyboardProvider,
   KeyboardStickyView,
-  useKeyboardState
+  useKeyboardState,
+  useReanimatedKeyboardAnimation
 } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,12 +47,15 @@ type ComposerDockProps = {
 /**
  * Pins a send bar / composer above the keyboard.
  * Uses react-native-keyboard-controller (same approach as Telegram/WhatsApp-style apps).
+ * Safe-area padding is applied inside the dock so the input is never clipped under the home indicator.
  */
 export function ComposerDock({ children, style }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
+  const padBottom = composerBottomPadding(keyboardOpen, bottom);
 
   return (
-    <KeyboardStickyView offset={{ closed: bottom, opened: 0 }} style={style}>
+    <KeyboardStickyView offset={{ closed: 0, opened: 0 }} style={[style, { paddingBottom: padBottom }]}>
       {children}
     </KeyboardStickyView>
   );
@@ -85,8 +90,35 @@ export function ChatKeyboardAvoiding({ children, style }: ScreenKeyboardAvoiding
   );
 }
 
-/** Tab bar / floating UI lift when keyboard is open */
+/** Tab bar / floating UI lift when keyboard is open (JS value — prefer AnimatedKeyboardLift). */
 export function useKeyboardLiftHeight(): number {
   const { height, isVisible } = useKeyboardState();
   return isVisible ? height : 0;
+}
+
+type AnimatedKeyboardLiftProps = {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  /** When false, the lift is disabled (e.g. tab bar hidden). */
+  enabled?: boolean;
+};
+
+/**
+ * Moves floating chrome with the keyboard progress (smooth, native-driven).
+ * Matches prior behavior: positive translateY pushes the dock down off-screen.
+ */
+export function AnimatedKeyboardLift({ children, style, enabled = true }: AnimatedKeyboardLiftProps) {
+  const { height, progress } = useReanimatedKeyboardAnimation();
+
+  const animatedStyle = useAnimatedStyle(() => {
+    if (!enabled) {
+      return { transform: [{ translateY: 0 }], opacity: 1 };
+    }
+    return {
+      transform: [{ translateY: height.value }],
+      opacity: 1 - progress.value * 0.35
+    };
+  }, [enabled]);
+
+  return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
 }

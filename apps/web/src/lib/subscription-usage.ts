@@ -68,15 +68,15 @@ export function getSubscriptionPlanListingAllowance(input: {
 }
 
 export function getListingsUsageColor(used: number, total: number) {
-  if (total <= 0) return '#16a34a';
+  if (total <= 0) return '#168c4e';
   const ratio = used / total;
   if (ratio >= 1) return '#dc2626';
   if (ratio >= 0.8) return '#d97706';
-  return '#16a34a';
+  return '#168c4e';
 }
 
 export function getTimeUsageColor(elapsedRatio: number) {
   if (elapsedRatio >= 0.9) return '#dc2626';
   if (elapsedRatio >= 0.7) return '#d97706';
-  return '#16a34a';
+  return '#168c4e';
 }

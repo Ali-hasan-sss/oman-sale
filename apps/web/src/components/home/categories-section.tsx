@@ -300,7 +300,7 @@ function CategoryTreeMenu({
         left: menuPosition?.left ?? -9999,
         visibility: menuPosition ? 'visible' : 'hidden'
       }}
-      className="z-[100] flex items-start gap-1"
+      className="z-[100] flex max-w-[min(100vw-1rem,36rem)] items-start gap-1 overflow-x-auto"
     >
       {columns.map((columnNodes, depth) => (
           <CategorySubmenuColumn

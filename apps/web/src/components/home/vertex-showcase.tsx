@@ -215,6 +215,8 @@ export function VertexShowcase({
               <img
                 alt=""
                 src={banner.image}
+                loading="lazy"
+                decoding="async"
                 onError={(event) => {
                   event.currentTarget.style.display = 'none';
                 }}

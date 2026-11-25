@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { ResizeMode, Video } from 'expo-av';
+import { ResizeMode } from 'expo-av';
 import { useEffect, useRef, useState } from 'react';
 import {
   Dimensions,
@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from './AppText';
+import { VideoFramePreview } from './VideoFramePreview';
 import { useI18n } from '../i18n';
 import { colors } from '../theme';
 
@@ -106,18 +107,24 @@ export function ListingImageModal({
           showsHorizontalScrollIndicator={false}
           initialScrollIndex={images.length > 0 ? Math.min(initialIndex, images.length - 1) : 0}
           getItemLayout={(_, index) => ({ length: screenWidth, offset: screenWidth * index, index })}
+          initialNumToRender={1}
+          windowSize={3}
+          maxToRenderPerBatch={2}
+          removeClippedSubviews
           extraData={activeIndex}
           onMomentumScrollEnd={onMomentumScrollEnd}
           renderItem={({ item, index }) => (
             <View style={styles.slide}>
               {item.isVideo ? (
-                <Video
-                  source={{ uri: item.uri }}
-                  style={styles.image}
-                  resizeMode={ResizeMode.CONTAIN}
-                  useNativeControls
-                  shouldPlay={index === activeIndex}
-                />
+                Math.abs(index - activeIndex) <= 1 ? (
+                  <VideoFramePreview
+                    uri={item.uri}
+                    style={styles.image}
+                    resizeMode={ResizeMode.CONTAIN}
+                    useNativeControls
+                    shouldPlay={index === activeIndex}
+                  />
+                ) : null
               ) : (
                 <Image source={{ uri: item.uri }} style={styles.image} resizeMode="contain" />
               )}

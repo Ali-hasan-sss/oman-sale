@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  I18nManager,
   Keyboard,
   Pressable,
   ScrollView,
@@ -27,6 +26,7 @@ import {
   buildSubcategoryFilterLevels,
   getEffectiveCategoryId,
   isCategoryUnderSlug,
+  isModelYearCategoryFilter,
   isSubcategoryPathComplete,
   MODEL_YEAR_MAX,
   MODEL_YEAR_MIN,
@@ -40,8 +40,9 @@ import {
   sanitizePriceInput,
   validateListingForm
 } from '../lib/listing-form-validation';
+import { CategoryIcon, hasCategoryVisual } from '../lib/category-icons';
 import { getWilayahsForGovernorate, omanGovernorates } from '../lib/oman-locations';
-import { rowDirection } from '../lib/layout-direction';
+import { horizontalListNeedsAlignStart, rowDirection } from '../lib/layout-direction';
 import type { CategoryFilter, CategoryOption } from '../services/listings.service';
 import { checkoutPaidListingRequest, fetchCategoryFilters } from '../services/listings.service';
 import { openWebPaymentPage } from '../lib/open-external-web';
@@ -91,10 +92,6 @@ function firstInvalidField(errors: Record<string, string>) {
   return FIELD_ORDER.find((field) => errors[field]) ?? Object.keys(errors)[0];
 }
 
-function orderForRtl<T>(items: readonly T[], isRtl: boolean) {
-  return isRtl ? [...items].reverse() : [...items];
-}
-
 function HorizontalChipScroll({
   isRtl,
   contentContainerStyle,
@@ -105,13 +102,14 @@ function HorizontalChipScroll({
   children: ReactNode;
 }) {
   const scrollRef = useRef<ScrollViewType>(null);
+  const needsAlignStart = horizontalListNeedsAlignStart(isRtl);
 
   const alignToStart = useCallback(() => {
-    if (!isRtl) return;
+    if (!needsAlignStart) return;
     requestAnimationFrame(() => {
       scrollRef.current?.scrollToEnd({ animated: false });
     });
-  }, [isRtl]);
+  }, [needsAlignStart]);
 
   return (
     <ScrollView
@@ -120,20 +118,42 @@ function HorizontalChipScroll({
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
-      style={styles.ltrScroll}
       onLayout={alignToStart}
       onContentSizeChange={alignToStart}
-      contentContainerStyle={contentContainerStyle}
+      contentContainerStyle={[styles.chipScrollContent, rowDirection(isRtl), contentContainerStyle]}
     >
       {children}
     </ScrollView>
   );
 }
 
+function CategoryChipVisual({
+  category,
+  active
+}: {
+  category: Pick<CategoryOption, 'icon' | 'iconImageUrl'>;
+  active: boolean;
+}) {
+  if (!hasCategoryVisual(category)) return null;
+  const hasImage = Boolean(category.iconImageUrl);
+
+  return (
+    <View style={[styles.categoryChipVisual, !hasImage && styles.categoryChipVisualIcon]}>
+      <CategoryIcon
+        icon={category.icon}
+        iconImageUrl={category.iconImageUrl}
+        size={hasImage ? 28 : 16}
+        color={active ? colors.brandDark : colors.muted}
+        frame={hasImage}
+      />
+    </View>
+  );
+}
+
 export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
   const accessToken = useAuthStore((state) => state.accessToken);
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const categories = useListingsStore((state) => state.categories);
   const isLoading = useListingsStore((state) => state.isLoadingCategories);
   const hasLoadedCategories = useListingsStore((state) => state.hasLoadedCategories);
@@ -173,6 +193,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
   const [paymentOnWeb, setPaymentOnWeb] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isMediaUploading, setIsMediaUploading] = useState(false);
 
   const validationMessages = useMemo(
     () => ({
@@ -362,6 +383,8 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
   }, [isStorePublish, plans, credits]);
 
   const submit = async () => {
+    if (isMediaUploading || isSubmitting) return;
+
     const nextFieldErrors = validateListingForm(
       { title, description, categoryId, city, wilayah, price, modelYear },
       validationMessages,
@@ -490,7 +513,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
 
   if (publishSuccess) {
     return (
-      <KeyboardAwareScrollView contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}>
+      <KeyboardAwareScrollView contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}>
         <SuccessNotice
           title={paymentOnWeb ? t.common.paymentOpenedTitle : t.addOffer.successTitle}
           message={paymentOnWeb ? t.common.paymentOpenedMessage : t.addOffer.success}
@@ -504,7 +527,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
   return (
     <KeyboardAwareScrollView
       ref={scrollViewRef}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
     >
       <View ref={contentRef} collapsable={false}>
       <View ref={errorBannerRef} collapsable={false}>
@@ -533,7 +556,8 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
                 clearFieldError('title');
               }}
               placeholder={t.addOffer.titlePlaceholder}
-              style={[styles.input, fieldErrorStyle(fieldErrors.title), isRtl ? styles.inputRtl : styles.inputLtr]}
+              direction={isRtl ? 'rtl' : 'ltr'}
+              style={[styles.input, fieldErrorStyle(fieldErrors.title)]}
               placeholderTextColor={colors.muted}
             />
           </Field>
@@ -546,12 +570,19 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
             }}
           >
             <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.chipRow}>
-              {orderForRtl(categoryTree, isRtl).map((category) => {
+              {categoryTree.map((category) => {
                 const active = category.id === rootCategoryId;
+                const hasImage = Boolean(category.iconImageUrl);
                 return (
                   <Pressable
                     key={category.id}
-                    style={[styles.chip, active && styles.chipActive, fieldErrors.categoryId ? styles.chipError : undefined]}
+                    style={[
+                      styles.chip,
+                      hasImage ? styles.categoryChipWithImage : null,
+                      rowDirection(isRtl),
+                      active && styles.chipActive,
+                      fieldErrors.categoryId ? styles.chipError : undefined
+                    ]}
                     onPress={() => {
                       setRootCategoryId(category.id);
                       setSubcategoryPath([]);
@@ -563,7 +594,11 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
                       clearFieldError('filters');
                     }}
                   >
-                    <AppText style={[styles.chipText, active && styles.chipTextActive, isRtl ? styles.chipRtl : styles.chipLtr]}>
+                    <CategoryChipVisual category={category} active={active} />
+                    <AppText
+                      numberOfLines={1}
+                      style={[styles.chipText, active && styles.chipTextActive, isRtl ? styles.chipRtl : styles.chipLtr]}
+                    >
                       {getCategoryLabel(category, locale)}
                     </AppText>
                   </Pressable>
@@ -577,14 +612,17 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
             {subcategoryLevels.map((level) => (
               <View key={`${level.parentId}-${level.levelIndex}`} style={styles.subcategoryBlock}>
                 <AppText style={[styles.subcategoryTitle, isRtl ? styles.rtl : styles.ltr]}>{level.title}</AppText>
-                <View style={[styles.wrapChips, rowDirection(isRtl)]}>
+                <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.chipRow}>
                   {level.options.map((category) => {
                     const active = level.selectedId === category.id;
+                    const hasImage = Boolean(category.iconImageUrl);
                     return (
                       <Pressable
                         key={category.id}
                         style={[
                           styles.chip,
+                          hasImage ? styles.categoryChipWithImage : null,
+                          rowDirection(isRtl),
                           active && styles.chipActive,
                           fieldErrors.subcategoryPath ? styles.chipError : undefined
                         ]}
@@ -596,13 +634,17 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
                           clearFieldError('filters');
                         }}
                       >
-                        <AppText style={[styles.chipText, active && styles.chipTextActive]}>
+                        <CategoryChipVisual category={category} active={active} />
+                        <AppText
+                          numberOfLines={1}
+                          style={[styles.chipText, active && styles.chipTextActive, isRtl ? styles.chipRtl : styles.chipLtr]}
+                        >
                           {getCategoryLabel(category, locale)}
                         </AppText>
                       </Pressable>
                     );
                   })}
-                </View>
+                </HorizontalChipScroll>
               </View>
             ))}
             {fieldErrors.subcategoryPath ? (
@@ -621,38 +663,44 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
                 {isCategoryFiltersLoading ? (
                   <AppText style={[styles.promotionHint, isRtl ? styles.rtl : styles.ltr]}>{t.addOffer.loadingFilters}</AppText>
                 ) : (
-                  categoryFilters.map((filter) => (
-                    <View key={filter.id} style={styles.filterGroup}>
-                      <AppText style={[styles.filterTitle, isRtl ? styles.rtl : styles.ltr]}>{filter.title}</AppText>
-                      <View style={[styles.wrapChips, rowDirection(isRtl)]}>
-                        {filter.options.map((option) => {
-                          const active = selectedFilterOptionIds.includes(option.id);
-                          return (
-                            <Pressable
-                              key={option.id}
-                              style={[
-                                styles.chip,
-                                active && styles.chipActive,
-                                fieldErrors.filters && !active ? styles.chipError : undefined
-                              ]}
-                              onPress={() => {
-                                setSelectedFilterOptionIds((current) =>
-                                  selectFilterOption(
-                                    current,
-                                    filter.options.map((item) => item.id),
-                                    option.id
-                                  )
-                                );
-                                clearFieldError('filters');
-                              }}
-                            >
-                              <AppText style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</AppText>
-                            </Pressable>
-                          );
-                        })}
+                  categoryFilters
+                    .filter((filter) => !(isPassengerCarsCategory && isModelYearCategoryFilter(filter)))
+                    .map((filter) => (
+                      <View key={filter.id} style={styles.filterGroup}>
+                        <AppText style={[styles.filterTitle, isRtl ? styles.rtl : styles.ltr]}>{filter.title}</AppText>
+                        <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.chipRow}>
+                          {filter.options.map((option) => {
+                            const active = selectedFilterOptionIds.includes(option.id);
+                            return (
+                              <Pressable
+                                key={option.id}
+                                style={[
+                                  styles.chip,
+                                  active && styles.chipActive,
+                                  fieldErrors.filters && !active ? styles.chipError : undefined
+                                ]}
+                                onPress={() => {
+                                  setSelectedFilterOptionIds((current) =>
+                                    selectFilterOption(
+                                      current,
+                                      filter.options.map((item) => item.id),
+                                      option.id
+                                    )
+                                  );
+                                  clearFieldError('filters');
+                                }}
+                              >
+                                <AppText
+                                  style={[styles.chipText, active && styles.chipTextActive, isRtl ? styles.chipRtl : styles.chipLtr]}
+                                >
+                                  {option.label}
+                                </AppText>
+                              </Pressable>
+                            );
+                          })}
+                        </HorizontalChipScroll>
                       </View>
-                    </View>
-                  ))
+                    ))
                 )}
                 {fieldErrors.filters ? (
                   <AppText style={[styles.fieldError, isRtl ? styles.rtl : styles.ltr]}>{fieldErrors.filters}</AppText>
@@ -670,7 +718,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
               >
                 <AppText style={[styles.subcategoryTitle, isRtl ? styles.rtl : styles.ltr]}>{t.addOffer.modelYear}</AppText>
                 <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.chipRow}>
-                  {orderForRtl(modelYearOptions, isRtl).map((year) => {
+                  {modelYearOptions.map((year) => {
                     const active = modelYear === year;
                     return (
                       <Pressable
@@ -702,7 +750,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
             }}
           >
             <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.chipRow}>
-              {orderForRtl(omanGovernorates, isRtl).map((governorate) => {
+              {omanGovernorates.map((governorate) => {
                 const active = governorate.value === city;
                 const label = locale === 'en' ? governorate.en : governorate.ar;
                 return (
@@ -735,7 +783,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
           >
             {city ? (
               <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.chipRow}>
-                {orderForRtl(getWilayahsForGovernorate(city), isRtl).map((wilayahOption) => {
+                {getWilayahsForGovernorate(city).map((wilayahOption) => {
                   const active = wilayahOption.value === wilayah;
                   const label = locale === 'en' ? wilayahOption.en : wilayahOption.ar;
                   return (
@@ -775,7 +823,8 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
               }}
               keyboardType="decimal-pad"
               placeholder={t.addOffer.pricePlaceholder}
-              style={[styles.input, fieldErrorStyle(fieldErrors.price), isRtl ? styles.inputRtl : styles.inputLtr]}
+              direction={isRtl ? 'rtl' : 'ltr'}
+              style={[styles.input, fieldErrorStyle(fieldErrors.price)]}
               placeholderTextColor={colors.muted}
             />
           </Field>
@@ -796,12 +845,8 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
               }}
               multiline
               placeholder={t.addOffer.descriptionPlaceholder}
-              style={[
-                styles.input,
-                styles.textarea,
-                fieldErrorStyle(fieldErrors.description),
-                isRtl ? styles.inputRtl : styles.inputLtr
-              ]}
+              direction={isRtl ? 'rtl' : 'ltr'}
+              style={[styles.input, styles.textarea, fieldErrorStyle(fieldErrors.description)]}
               placeholderTextColor={colors.muted}
             />
           </Field>
@@ -811,6 +856,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
             videoUrl={videoUrl}
             onImageUrlsChange={setImageUrls}
             onVideoUrlChange={setVideoUrl}
+            onUploadingChange={setIsMediaUploading}
             labels={{
               images: t.addOffer.images,
               uploadTitle: t.addOffer.uploadTitle,
@@ -819,6 +865,9 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
               videoTitle: t.addOffer.videoTitle,
               videoHint: t.addOffer.videoHint,
               uploading: t.addOffer.uploading,
+              processing: t.addOffer.processing,
+              cancelUpload: t.addOffer.cancelUpload,
+              uploaded: t.addOffer.uploaded,
               removeImage: t.addOffer.removeImage,
               uploadError: t.addOffer.uploadError,
               videoTooLarge: t.addOffer.videoTooLarge
@@ -880,7 +929,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
               ) : (
                 <>
                   <HorizontalChipScroll isRtl={isRtl} contentContainerStyle={styles.planRow}>
-                    {orderForRtl(plans, isRtl).map((plan) => {
+                    {plans.map((plan) => {
                       const active = plan.id === selectedPlanId;
                       const name = locale === 'en' ? plan.nameEn : plan.nameAr;
                       const planDescription = locale === 'en' ? plan.descriptionEn : plan.descriptionAr;
@@ -925,7 +974,7 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
                               !plan.badgeLabel && active ? (isRtl ? styles.titleClearStart : styles.titleClearEnd) : null
                             ]}
                           >
-                            <AppText style={[styles.planName, planCopyAlign(isRtl)]}>{name}</AppText>
+                            <AppText style={[styles.planName, planCopyAlign(isRtl)]} numberOfLines={1} ellipsizeMode="tail">{name}</AppText>
                           </View>
                           <AppText style={[styles.planDescription, planCopyAlign(isRtl)]} numberOfLines={2}>
                             {planDescription}
@@ -988,15 +1037,19 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
           )}
 
           <Pressable
-            style={[styles.submit, isSubmitting && styles.submitDisabled]}
+            style={[styles.submit, (isSubmitting || isMediaUploading) && styles.submitDisabled]}
             onPress={() => void submit()}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isMediaUploading}
           >
             {isSubmitting ? (
               <ActivityIndicator color="#fff" />
             ) : (
               <AppText style={styles.submitText}>
-                {requiresPaidPromotion ? t.addOffer.proceedToPayment : t.addOffer.publish}
+                {isMediaUploading
+                  ? t.addOffer.uploading
+                  : requiresPaidPromotion
+                    ? t.addOffer.proceedToPayment
+                    : t.addOffer.publish}
               </AppText>
             )}
           </Pressable>
@@ -1007,10 +1060,9 @@ export function AddOfferScreen({ onPublished }: AddOfferScreenProps) {
   );
 }
 
-/** Physical right edge in Arabic. AppText remaps left/right, and RTL writing treats start as the right side. */
+/** Locale-start alignment for plan card copy (LTR left / RTL right). */
 function planCopyAlign(isRtl: boolean) {
-  if (!isRtl) return styles.ltr;
-  return I18nManager.isRTL ? styles.rtl : styles.planCopyRight;
+  return isRtl ? styles.rtl : styles.ltr;
 }
 
 function Field({
@@ -1089,15 +1141,34 @@ const styles = StyleSheet.create({
   chipError: {
     borderColor: colors.danger
   },
-  ltrScroll: {
-    direction: 'ltr'
+  chipScrollContent: {
+    flexGrow: 1,
+    alignItems: 'center'
   },
   chipRow: {
-    flexDirection: 'row',
     gap: 8,
     paddingHorizontal: 2
   },
+  categoryChipWithImage: {
+    borderRadius: radius.md,
+    paddingVertical: 8,
+    paddingHorizontal: 10
+  },
+  categoryChipVisual: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden'
+  },
+  categoryChipVisualIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    backgroundColor: colors.brandSoft
+  },
   chip: {
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
@@ -1122,10 +1193,6 @@ const styles = StyleSheet.create({
   },
   chipLtr: {
     textAlign: 'left'
-  },
-  wrapChips: {
-    flexWrap: 'wrap',
-    gap: 8
   },
   subcategoryBlock: {
     marginTop: 12
@@ -1223,7 +1290,6 @@ const styles = StyleSheet.create({
     fontWeight: '600'
   },
   planRow: {
-    flexDirection: 'row',
     gap: 10,
     paddingBottom: 4
   },
@@ -1238,10 +1304,6 @@ const styles = StyleSheet.create({
   },
   planCardWithBadge: {
     paddingTop: 36
-  },
-  planCopyRight: {
-    width: '100%',
-    textAlign: 'left'
   },
   planCardActive: {
     borderColor: colors.brand,
@@ -1350,7 +1412,7 @@ const styles = StyleSheet.create({
   durationCheck: {
     position: 'absolute',
     top: 6,
-    right: 6,
+    end: 6,
     width: 18,
     height: 18,
     borderRadius: 9,

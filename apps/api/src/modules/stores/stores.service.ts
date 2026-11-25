@@ -20,7 +20,7 @@ import { startStoreCreateCheckout, startStoreUpgradeCheckout } from '../checkout
 import type { StoreCreateIntentPayload, StoreUpgradeIntentPayload } from '../checkout/checkout-intent-materialization.service';
 import {
   applyStoreListingPromotion,
-  resolveStoreListingLimit
+  resolveStorePlanAllowance
 } from './store-listing-promotion.service';
 import {
   activateStoreTrialSubscription,
@@ -151,6 +151,7 @@ export class StoresService {
         isActive: boolean;
         isTrial: boolean;
         endsAt: Date | null;
+        startsAt?: Date | null;
       }>;
     }
   >(store: T) {
@@ -160,6 +161,47 @@ export class StoresService {
       accessStatus,
       requiresPayment: accessStatus === 'TRIAL_EXPIRED' || accessStatus === 'SUBSCRIPTION_EXPIRED' || accessStatus === 'DISABLED'
     });
+  }
+
+  private findActiveSubscription<
+    T extends {
+      isActive: boolean;
+      status: StoreSubscriptionStatus;
+      endsAt: Date | null;
+      startsAt?: Date | null;
+    }
+  >(subscriptions: T[], now = new Date()) {
+    return (
+      subscriptions.find(
+        (subscription) =>
+          subscription.isActive &&
+          subscription.status === StoreSubscriptionStatus.ACTIVE &&
+          subscription.endsAt &&
+          subscription.endsAt > now
+      ) ?? null
+    );
+  }
+
+  private async withListingsConsumed<
+    T extends {
+      id: string;
+      isActive: boolean;
+      subscriptions: Array<{
+        status: StoreSubscriptionStatus;
+        isActive: boolean;
+        isTrial: boolean;
+        endsAt: Date | null;
+        startsAt?: Date | null;
+      }>;
+    }
+  >(store: T) {
+    const mapped = this.mapStoreForOwner(store);
+    const active = this.findActiveSubscription(store.subscriptions);
+    const listingsConsumed =
+      active?.startsAt != null
+        ? await storesRepository.countListingsConsumedSince(store.id, active.startsAt)
+        : 0;
+    return { ...mapped, listingsConsumed };
   }
 
   private async assertRootCategory(categoryId: string) {
@@ -251,14 +293,14 @@ export class StoresService {
 
   async getMine(userId: string) {
     const stores = await storesRepository.listForUser(userId);
-    return stores.map((store) => this.mapStoreForOwner(store));
+    return Promise.all(stores.map((store) => this.withListingsConsumed(store)));
   }
 
   async getByIdForOwner(id: string, userId: string) {
     const store = await storesRepository.findById(id);
     if (!store) throw new ApiError(404, 'Store not found');
     if (store.userId !== userId) throw new ApiError(403, 'Forbidden');
-    return this.mapStoreForOwner(store);
+    return this.withListingsConsumed(store);
   }
 
   async create(userId: string, dto: CreateStoreDto, locale: 'ar' | 'en' = 'ar') {
@@ -359,6 +401,12 @@ export class StoresService {
     return storesRepository.update(id, dto);
   }
 
+  async remove(id: string, userId: string) {
+    await this.getByIdForOwner(id, userId);
+    await this.softDeleteStore(id);
+    return { id, deleted: true };
+  }
+
   async renewSubscription(id: string, userId: string, locale: 'ar' | 'en' = 'ar') {
     const store = await this.getByIdForOwner(id, userId);
     const now = new Date();
@@ -396,7 +444,7 @@ export class StoresService {
         });
 
         return {
-          store: await storesRepository.findById(id).then((row) => (row ? this.mapStoreForOwner(row) : row)),
+          store: await storesRepository.findById(id).then((row) => (row ? this.withListingsConsumed(row) : row)),
           subscription: activePaid,
           ...this.buildPaidCheckoutResponse(checkout)
         };
@@ -408,7 +456,7 @@ export class StoresService {
       }
 
       return {
-        store: await storesRepository.findById(id).then((row) => (row ? this.mapStoreForOwner(row) : row)),
+        store: await storesRepository.findById(id).then((row) => (row ? this.withListingsConsumed(row) : row)),
         subscription: updated,
         checkout: { activated: true },
         requiresPayment: false
@@ -472,7 +520,7 @@ export class StoresService {
     ) {
       await activateStoreSubscription(activeTrial.id);
       return {
-        store: await storesRepository.findById(id).then((row) => (row ? this.mapStoreForOwner(row) : row)),
+        store: await storesRepository.findById(id).then((row) => (row ? this.withListingsConsumed(row) : row)),
         subscription: activeTrial,
         checkout: { activated: true },
         requiresPayment: false
@@ -490,7 +538,7 @@ export class StoresService {
     });
 
     return {
-      store: await storesRepository.findById(id).then((row) => (row ? this.mapStoreForOwner(row) : row)),
+      store: await storesRepository.findById(id).then((row) => (row ? this.withListingsConsumed(row) : row)),
       subscription: activeTrial,
       ...this.buildPaidCheckoutResponse(checkout)
     };
@@ -577,28 +625,23 @@ export class StoresService {
       throw new ApiError(403, 'Store is not active');
     }
 
-    const now = new Date();
-    const activeSubscription = store.subscriptions.find(
-      (subscription) =>
-        subscription.isActive &&
-        subscription.status === StoreSubscriptionStatus.ACTIVE &&
-        subscription.endsAt &&
-        subscription.endsAt > now
-    );
+    const activeSubscription = this.findActiveSubscription(store.subscriptions);
 
-    if (!activeSubscription) {
+    if (!activeSubscription?.startsAt) {
       throw new ApiError(403, 'No active store subscription found');
     }
 
-    const listingCount = await storesRepository.countActiveListings(storeId);
-    const maxListings = resolveStoreListingLimit({
+    const planAllowance = resolveStorePlanAllowance({
       isTrial: activeSubscription.isTrial,
       maxListings: activeSubscription.maxListings,
-      baselineListings: activeSubscription.baselineListings,
       plan: activeSubscription.plan
     });
+    const listingsConsumed = await storesRepository.countListingsConsumedSince(
+      storeId,
+      activeSubscription.startsAt
+    );
 
-    if (listingCount >= maxListings) {
+    if (listingsConsumed >= planAllowance) {
       throw new ApiError(
         400,
         'Store listing limit reached for your current plan',
@@ -649,7 +692,15 @@ export class StoresService {
     const store = await storesRepository.findById(id);
     if (!store) throw new ApiError(404, 'Store not found');
     const listingsCount = await storesRepository.countActiveListings(id);
-    return this.mapStoreForAdmin({ ...store, _count: { ads: listingsCount } });
+    const active = this.findActiveSubscription(store.subscriptions);
+    const listingsConsumed =
+      active?.startsAt != null
+        ? await storesRepository.countListingsConsumedSince(id, active.startsAt)
+        : 0;
+    return {
+      ...this.mapStoreForAdmin({ ...store, _count: { ads: listingsCount } }),
+      listingsConsumed
+    };
   }
 
   async activateForAdmin(id: string) {

@@ -25,7 +25,7 @@ export function AvatarWithBanBadge({
   return (
     <div className={`relative inline-flex shrink-0 ${className}`} style={{ width: size, height: size }}>
       <div
-        className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-green-600 to-teal-600 text-white"
+        className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-brand-600 to-brand-700 text-white"
         style={{ width: size, height: size }}
       >
         {src ? (

@@ -1,7 +1,7 @@
 import { getListingCoverMedia, getListingThumbnailMedia, isListingVideo } from '@/lib/listing-media';
 import { resolveMediaUrl } from '@/lib/media-url';
 
-const fallbackAdImage = '/icon.png';
+const fallbackAdImage = '/logo.png';
 
 export function AdminAdMediaThumb({
   images,
@@ -17,7 +17,7 @@ export function AdminAdMediaThumb({
     return <img src={fallbackAdImage} alt={alt} className="h-11 w-11 shrink-0 rounded-xl object-contain bg-slate-50 p-1" />;
   }
 
-  return <img src={src} alt={alt} className="h-11 w-11 shrink-0 rounded-xl object-cover" />;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className="h-11 w-11 shrink-0 rounded-xl object-cover" />;
 }
 
 export function AdminAdMediaPreview({
@@ -37,8 +37,8 @@ export function AdminAdMediaPreview({
   }
 
   if (isListingVideo(cover)) {
-    return <video src={src} controls playsInline preload="metadata" className={className} />;
+    return <video src={src} controls playsInline preload="none" className={className} />;
   }
 
-  return <img src={src} alt={alt} className={className} />;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className={className} />;
 }

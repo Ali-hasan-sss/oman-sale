@@ -1,21 +1,61 @@
 'use client';
 
-import { Loader2, Search, X } from 'lucide-react';
+import { Loader2, MapPinned, Newspaper, Search, Store, Tag, X } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { api } from '@/lib/api';
+import { CategoryIcon } from '@/lib/category-icons';
 import {
   buildScopedSearchUrl,
   buildSuggestionUrl,
   stripLocalePrefix,
   type GlobalSearchScope,
-  type SearchSuggestion
+  type SearchSuggestion,
+  type SearchSuggestionType
 } from '@/lib/header-search';
 import { useI18n } from '@/lib/i18n';
+import { resolveMediaUrl } from '@/lib/media-url';
 
 const MIN_SUGGESTIONS_LENGTH = 1;
 const SUGGESTIONS_DEBOUNCE_MS = 300;
+
+const suggestionFallbackIcon: Record<SearchSuggestionType, typeof Tag> = {
+  listing: Tag,
+  category: Tag,
+  article: Newspaper,
+  store: Store,
+  tourism: MapPinned
+};
+
+function SuggestionVisual({ suggestion }: { suggestion: SearchSuggestion }) {
+  if (suggestion.type === 'category' && (suggestion.iconImageUrl || suggestion.icon)) {
+    return (
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-50 text-brand-700">
+        <CategoryIcon icon={suggestion.icon} iconImageUrl={suggestion.iconImageUrl} size={suggestion.iconImageUrl ? 40 : 20} />
+      </span>
+    );
+  }
+
+  const imageUrl = suggestion.imageUrl ? resolveMediaUrl(suggestion.imageUrl) : '';
+  if (imageUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={imageUrl}
+        alt=""
+        className="h-10 w-10 shrink-0 rounded-xl object-cover bg-slate-100"
+      />
+    );
+  }
+
+  const FallbackIcon = suggestionFallbackIcon[suggestion.type];
+  return (
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-brand-50 text-brand-700">
+      <FallbackIcon size={18} />
+    </span>
+  );
+}
 
 type GlobalHeaderSearchProps = {
   className?: string;
@@ -213,10 +253,11 @@ export function GlobalHeaderSearch({
                       onClick={() => navigate(buildSuggestionUrl(suggestion, localizedPath))}
                       className="flex w-full items-center gap-3 px-4 py-3 text-start transition hover:bg-slate-50"
                     >
+                      <SuggestionVisual suggestion={suggestion} />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">{suggestion.label}</span>
                       <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700">
                         {typeLabels[suggestion.type]}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">{suggestion.label}</span>
                     </button>
                   </li>
                 ))}

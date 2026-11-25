@@ -35,3 +35,17 @@ export function getListingThumbnailMedia(items?: ListingMediaItem[]): ListingMed
   if (!items?.length) return null;
   return items.find((item) => !isListingVideo(item)) ?? null;
 }
+
+export function getListingVideoMedia(items?: ListingMediaItem[]): ListingMediaItem | null {
+  if (!items?.length) return null;
+  return items.find((item) => isListingVideo(item)) ?? null;
+}
+
+/** Browser media fragment so `<video>` paints an early frame instead of a black box. */
+export function withVideoFrameHint(url: string, seconds = 0.1): string {
+  if (!url) return url;
+  if (/#t=/i.test(url)) return url;
+  const hashIndex = url.indexOf('#');
+  const base = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+  return `${base}#t=${seconds}`;
+}

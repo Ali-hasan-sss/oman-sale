@@ -32,7 +32,7 @@ export function LegalHtmlView({ html, isRtl }: LegalHtmlViewProps) {
       h3 { font-size: 1.1rem; }
       p { margin: 0.85em 0; }
       ul, ol { margin: 0.85em 0; padding-${isRtl ? 'right' : 'left'}: 1.25rem; }
-      a { color: #0f9f67; }
+      a { color: #168c4e; }
       blockquote {
         margin: 1em 0;
         padding: 0.75em 1em;

@@ -6,7 +6,8 @@ export const updateProfileSchema = z.object({
   fullName: z.string().min(2).optional(),
   phone: z.union([z.string().min(6), z.literal('')]).optional(),
   bio: z.string().max(500).optional(),
-  avatar: imageReferenceSchema.nullable().optional()
+  avatar: imageReferenceSchema.nullable().optional(),
+  coverUrl: imageReferenceSchema.nullable().optional()
 });
 
 export const changePasswordSchema = z.object({

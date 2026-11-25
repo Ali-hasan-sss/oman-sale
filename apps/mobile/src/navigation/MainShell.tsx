@@ -2,8 +2,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
-  Dimensions,
-  PanResponder,
   Platform,
   StatusBar as RNStatusBar,
   StyleSheet,
@@ -15,7 +13,7 @@ import { ScreenInsetsProvider } from '../context/screen-insets-context';
 import { TAB_BAR_FLOAT_GAP, TAB_BAR_SIDE_INSET } from '../hooks/use-screen-insets';
 
 import { AppHeader } from '../components/AppHeader';
-import { useKeyboardLiftHeight } from '../components/KeyboardInsets';
+import { AnimatedKeyboardLift } from '../components/KeyboardInsets';
 import { ChatThreadBar } from '../components/ChatThreadBar';
 import { ScreenTransition, type ScreenTransitionKind } from '../components/ScreenTransition';
 import { AuthGateModal } from '../components/AuthGateModal';
@@ -23,6 +21,8 @@ import { BottomTabBar } from '../components/BottomTabBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { NetworkStatusBar } from '../components/NetworkStatusBar';
 import { SideDrawer } from '../components/SideDrawer';
+import { SystemNavBackdrop } from '../components/SystemNavBackdrop';
+import { SystemStatusBackdrop } from '../components/SystemStatusBackdrop';
 import { AssistantChatWidget } from '../components/assistant/AssistantChatWidget';
 import { connectChatRealtime, connectNotificationsRealtime, disconnectChatRealtime, useAuthStore, useChatStore, useNotificationsStore } from '../stores';
 import { registerMobilePushToken } from '../lib/push-registration';
@@ -51,17 +51,14 @@ import { ArticleDetailScreen } from '../screens/ArticleDetailScreen';
 import { LandmarkDetailScreen } from '../screens/LandmarkDetailScreen';
 import { LandmarksScreen } from '../screens/LandmarksScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { SellerProfileScreen } from '../screens/SellerProfileScreen';
 import { StoreDetailScreen } from '../screens/StoreDetailScreen';
 import { StoresBrowseScreen } from '../screens/StoresBrowseScreen';
 import type { ScreenName } from '../types';
-import { CHAT_THREAD_BAR_BODY_HEIGHT } from '../constants/chat-layout';
 import { colors } from '../theme';
 
 const tabScreens: ScreenName[] = ['home', 'offers', 'myOffers', 'chat'];
 const protectedScreens: ScreenName[] = ['myOffers', 'chat', 'addOffer', 'addStore', 'myStore', 'notifications', 'bannerAd'];
-const edgeSwipeWidth = 40;
-const openSwipeThreshold = 56;
-const chatEdgeSwipeBottomInset = 100;
 
 type TabKey = (typeof tabScreens)[number];
 
@@ -71,6 +68,8 @@ export function MainShell() {
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const isHydrated = useAuthStore((state) => state.isHydrated);
+  const sessionExpired = useAuthStore((state) => state.sessionExpired);
+  const acknowledgeSessionExpired = useAuthStore((state) => state.acknowledgeSessionExpired);
   const logout = useAuthStore((state) => state.logout);
   const chatUnreadCount = useChatStore((state) => state.unreadCount);
   const notificationUnreadCount = useNotificationsStore((state) => state.unreadCount);
@@ -84,15 +83,14 @@ export function MainShell() {
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [selectedStoreSlug, setSelectedStoreSlug] = useState<string | null>(null);
+  const [selectedSellerId, setSelectedSellerId] = useState<string | null>(null);
   const [selectedArticleSlug, setSelectedArticleSlug] = useState<string | null>(null);
   const [selectedLandmarkId, setSelectedLandmarkId] = useState<string | null>(null);
   const [bannerAdTarget, setBannerAdTarget] = useState<BannerAdTarget>({});
   const [navTransition, setNavTransition] = useState<ScreenTransitionKind>('tab');
   const drawerOpenRef = useRef(drawerOpen);
-  const isRtlRef = useRef(isRtl);
   const screenHistoryRef = useRef<ScreenName[]>(['home']);
   drawerOpenRef.current = drawerOpen;
-  isRtlRef.current = isRtl;
 
   const pushScreen = (next: ScreenName) => {
     if (next === screen) return;
@@ -180,6 +178,16 @@ export function MainShell() {
     }
   };
 
+  const openSellerProfile = (sellerId: string) => {
+    if (screen === 'sellerProfile' && selectedSellerId !== sellerId) {
+      setNavTransition('push');
+    }
+    setSelectedSellerId(sellerId);
+    if (screen !== 'sellerProfile') {
+      pushScreen('sellerProfile');
+    }
+  };
+
   const goBack = () => {
     if (screenHistoryRef.current.length <= 1) return false;
     setNavTransition('pop');
@@ -191,6 +199,7 @@ export function MainShell() {
     if (target !== 'chatConversation') setSelectedConversationId(null);
     if (target !== 'categoryOffers') setSelectedCategoryId(null);
     if (target !== 'storeDetail') setSelectedStoreSlug(null);
+    if (target !== 'sellerProfile') setSelectedSellerId(null);
     if (target !== 'landmarkDetail') setSelectedLandmarkId(null);
     if (tabScreens.includes(target)) setLastTab(target as TabKey);
     return true;
@@ -202,16 +211,31 @@ export function MainShell() {
       return;
     }
 
-    const next = pendingScreen ?? 'home';
-    if (tabScreens.includes(next)) {
-      resetToTab(next as TabKey);
-    } else {
-      setNavTransition('push');
-      screenHistoryRef.current = [...screenHistoryRef.current.slice(0, -1), next];
-      setScreen(next);
-    }
-    setPendingScreen(null);
     setAuthGateOpen(false);
+
+    if (pendingScreen) {
+      const next = pendingScreen;
+      setPendingScreen(null);
+      if (tabScreens.includes(next)) {
+        resetToTab(next as TabKey);
+      } else {
+        setNavTransition('push');
+        const withoutAuth = screenHistoryRef.current.filter((name) => name !== 'login' && name !== 'register');
+        screenHistoryRef.current =
+          withoutAuth[withoutAuth.length - 1] === next ? withoutAuth : [...withoutAuth, next];
+        setScreen(next);
+      }
+      return;
+    }
+
+    // Session-expiry / guest login: pop auth and restore the previous screen.
+    const top = screenHistoryRef.current[screenHistoryRef.current.length - 1];
+    if (top === 'login' || top === 'register' || top === 'completeProfile') {
+      goBack();
+      return;
+    }
+
+    resetToTab('home');
   };
 
   const needsProfileCompletion = Boolean(user && user.profileCompleted === false);
@@ -222,6 +246,15 @@ export function MainShell() {
       pushScreen('completeProfile');
     }
   }, [accessToken, isHydrated, screen, user?.profileCompleted]);
+
+  useEffect(() => {
+    if (!isHydrated || !sessionExpired) return;
+    acknowledgeSessionExpired();
+    if (screen === 'login' || screen === 'register') return;
+    // Remember current screen so login success can restore it (and listing/chat ids stay in state).
+    setPendingScreen(screen);
+    pushScreen('login');
+  }, [acknowledgeSessionExpired, isHydrated, screen, sessionExpired]);
 
   useEffect(() => {
     if (accessToken) {
@@ -256,42 +289,12 @@ export function MainShell() {
     return () => subscription.remove();
   }, [authGateOpen]);
 
-  const edgePanResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: (_, gesture) => {
-        if (drawerOpenRef.current) return false;
-        const width = Dimensions.get('window').width;
-        return isRtlRef.current
-          ? gesture.x0 <= edgeSwipeWidth
-          : gesture.x0 >= width - edgeSwipeWidth;
-      },
-      onMoveShouldSetPanResponder: (_, gesture) => {
-        if (drawerOpenRef.current) return false;
-        const width = Dimensions.get('window').width;
-        const fromEdge = isRtlRef.current
-          ? gesture.x0 <= edgeSwipeWidth && gesture.dx > 12
-          : gesture.x0 >= width - edgeSwipeWidth && gesture.dx < -12;
-        return fromEdge && Math.abs(gesture.dy) < Math.abs(gesture.dx);
-      },
-      onPanResponderRelease: (_, gesture) => {
-        if (drawerOpenRef.current) return;
-        const opened = isRtlRef.current
-          ? gesture.dx >= openSwipeThreshold
-          : gesture.dx <= -openSwipeThreshold;
-        if (opened) setDrawerOpen(true);
-      }
-    })
-  ).current;
-
   const tabBarActiveScreen = tabScreens.includes(screen) ? screen : lastTab;
   const isChatConversation = screen === 'chatConversation';
   const hideTabBar = isChatConversation || screen === 'articleDetail' || screen === 'completeProfile';
   const hideAppHeader = isChatConversation;
   const hideAssistant =
     isChatConversation || screen === 'login' || screen === 'register' || screen === 'completeProfile';
-  const chatEdgeSwipeTopInset = safeInsets.top + CHAT_THREAD_BAR_BODY_HEIGHT;
-  const keyboardLift = useKeyboardLiftHeight();
-  const tabBarKeyboardOffset = hideTabBar ? 0 : keyboardLift;
 
   useEffect(() => {
     registerBannerAdOpener((target) => {
@@ -339,6 +342,12 @@ export function MainShell() {
           <StoreDetailScreen slug={selectedStoreSlug} onListingPress={openListingDetail} />
         ) : (
           <StoresBrowseScreen onStorePress={openStoreDetail} onAddStore={() => navigate('addStore')} />
+        );
+      case 'sellerProfile':
+        return selectedSellerId ? (
+          <SellerProfileScreen sellerId={selectedSellerId} onListingPress={openListingDetail} />
+        ) : (
+          <HomeScreen {...homeScreenProps} />
         );
       case 'offers':
         return <OffersScreen onListingPress={openListingDetail} onStorePress={openStoreDetail} />;
@@ -466,6 +475,7 @@ export function MainShell() {
             onCategoryPress={openCategoryOffers}
             onArticlePress={openArticleDetail}
             onLandmarkPress={openLandmarkDetail}
+            onOpenScreen={navigate}
             onBrowseOffers={() => pushScreen('offers')}
             onBrowseStores={() => pushScreen('storesBrowse')}
             onBrowseNews={() => pushScreen('news')}
@@ -483,6 +493,7 @@ export function MainShell() {
             onOpenListing={openListingDetail}
             onOpenChat={openChatConversation}
             onOpenStore={openStoreDetail}
+            onOpenSeller={openSellerProfile}
           />
         ) : (
           <HomeScreen {...homeScreenProps} />
@@ -490,7 +501,7 @@ export function MainShell() {
       default:
         return <HomeScreen {...homeScreenProps} />;
     }
-  }, [screen, user, selectedListingId, selectedConversationId, selectedCategoryId, selectedStoreSlug, selectedArticleSlug, selectedLandmarkId, bannerAdTarget]);
+  }, [screen, user, selectedListingId, selectedConversationId, selectedCategoryId, selectedStoreSlug, selectedSellerId, selectedArticleSlug, selectedLandmarkId, bannerAdTarget]);
 
   const handleLogoutConfirm = () => {
     setLogoutConfirmOpen(false);
@@ -499,57 +510,47 @@ export function MainShell() {
   };
 
   useEffect(() => {
-    if (!isChatConversation) return;
-    if (Platform.OS === 'android') {
+    if (Platform.OS !== 'android') return;
+    RNStatusBar.setTranslucent(true);
+    if (isChatConversation) {
       RNStatusBar.setBackgroundColor(colors.surface);
       RNStatusBar.setBarStyle('dark-content');
+    } else {
+      RNStatusBar.setBackgroundColor('transparent');
+      RNStatusBar.setBarStyle('dark-content');
     }
-    return () => {
-      if (Platform.OS === 'android') {
-        RNStatusBar.setBackgroundColor(colors.background);
-        RNStatusBar.setBarStyle('dark-content');
-      }
-    };
   }, [isChatConversation]);
 
   return (
     <View style={styles.root}>
-      <SafeAreaView
-        style={styles.safe}
-        edges={isChatConversation ? ['left', 'right'] : ['top', 'left', 'right']}
-      >
-        <StatusBar
-          style="dark"
-          backgroundColor={isChatConversation ? colors.surface : colors.background}
-        />
-        <NetworkStatusBar />
-        {!hideAppHeader ? (
-          <AppHeader
-            onMenuPress={() => setDrawerOpen(true)}
-            onSearchPress={() => pushScreen('search')}
-            onNotificationsPress={() => navigate('notifications')}
-            notificationUnreadCount={notificationUnreadCount}
-          />
-        ) : null}
+      {!isChatConversation ? <SystemStatusBackdrop /> : null}
+      <SafeAreaView style={styles.safe} edges={['left', 'right']}>
+        <StatusBar style="dark" translucent backgroundColor="transparent" />
 
-        <ScreenInsetsProvider withTabBar={!hideTabBar}>
+        <ScreenInsetsProvider withTabBar={!hideTabBar} withHeader={!hideAppHeader}>
           {isChatConversation ? (
             <View style={styles.chatStage}>
               <View style={styles.body}>
                 <ScreenTransition
-                  screenKey={`${screen}-${selectedListingId ?? ''}-${selectedConversationId ?? ''}-${selectedCategoryId ?? ''}-${selectedStoreSlug ?? ''}-${selectedArticleSlug ?? ''}-${selectedLandmarkId ?? ''}`}
+                  screenKey={`${screen}-${selectedListingId ?? ''}-${selectedConversationId ?? ''}-${selectedCategoryId ?? ''}-${selectedStoreSlug ?? ''}-${selectedSellerId ?? ''}-${selectedArticleSlug ?? ''}-${selectedLandmarkId ?? ''}`}
                   transition={navTransition}
                   isRtl={isRtl}
                 >
                   {content}
                 </ScreenTransition>
               </View>
-              <ChatThreadBar onBack={goBack} />
+              <ChatThreadBar
+                onBack={goBack}
+                onPeerPress={(target) => {
+                  if (target.kind === 'store') openStoreDetail(target.storeSlug);
+                  else openSellerProfile(target.sellerId);
+                }}
+              />
             </View>
           ) : (
             <View style={styles.body}>
               <ScreenTransition
-                screenKey={`${screen}-${selectedListingId ?? ''}-${selectedConversationId ?? ''}-${selectedCategoryId ?? ''}-${selectedStoreSlug ?? ''}-${selectedArticleSlug ?? ''}-${selectedLandmarkId ?? ''}`}
+                screenKey={`${screen}-${selectedListingId ?? ''}-${selectedConversationId ?? ''}-${selectedCategoryId ?? ''}-${selectedStoreSlug ?? ''}-${selectedSellerId ?? ''}-${selectedArticleSlug ?? ''}-${selectedLandmarkId ?? ''}`}
                 transition={navTransition}
                 isRtl={isRtl}
               >
@@ -558,22 +559,6 @@ export function MainShell() {
             </View>
           )}
         </ScreenInsetsProvider>
-
-        {!drawerOpen ? (
-          <View
-            style={[
-              styles.edgeSwipeZone,
-              isRtl ? styles.edgeSwipeZoneLtr : styles.edgeSwipeZoneRtl,
-              isChatConversation && [styles.edgeSwipeZoneChat, { top: chatEdgeSwipeTopInset }]
-            ]}
-            pointerEvents="box-none"
-          >
-            <View
-              style={[styles.edgeSwipeHandle, isChatConversation && styles.edgeSwipeHandleChat]}
-              {...edgePanResponder.panHandlers}
-            />
-          </View>
-        ) : null}
 
         <ConfirmDialog
           visible={logoutConfirmOpen}
@@ -603,16 +588,45 @@ export function MainShell() {
         />
       </SafeAreaView>
 
-      {!hideTabBar ? (
+      {!hideAppHeader ? (
         <View
+          style={[styles.headerDock, { top: safeInsets.top }]}
+          pointerEvents="box-none"
+        >
+          <NetworkStatusBar />
+          <AppHeader
+            onMenuPress={() => setDrawerOpen(true)}
+            onSearchPress={() => pushScreen('search')}
+            onNotificationsPress={() => navigate('notifications')}
+            onAccountPress={() => {
+              if (user) navigate('profile');
+              else navigate('login');
+            }}
+            notificationUnreadCount={notificationUnreadCount}
+            isAuthenticated={Boolean(user)}
+            userAvatar={user?.avatar}
+            userName={user?.fullName}
+          />
+        </View>
+      ) : null}
+
+      <SystemNavBackdrop />
+
+      {!hideTabBar ? (
+        <AnimatedKeyboardLift
+          enabled={
+            screen !== 'search' &&
+            screen !== 'addOffer' &&
+            screen !== 'bannerAd' &&
+            screen !== 'addStore'
+          }
           style={[
             styles.tabBarDock,
             {
               left: TAB_BAR_SIDE_INSET,
               right: TAB_BAR_SIDE_INSET,
               bottom: Math.max(safeInsets.bottom, 8) + TAB_BAR_FLOAT_GAP
-            },
-            tabBarKeyboardOffset > 0 && { transform: [{ translateY: tabBarKeyboardOffset }] }
+            }
           ]}
         >
           <BottomTabBar
@@ -621,7 +635,7 @@ export function MainShell() {
             onAddPress={() => navigate('addOffer')}
             chatUnreadCount={chatUnreadCount}
           />
-        </View>
+        </AnimatedKeyboardLift>
       ) : null}
 
       <SideDrawer
@@ -671,45 +685,26 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     overflow: 'hidden',
-    backgroundColor: colors.background
+    backgroundColor: 'transparent'
   },
   body: {
     flex: 1,
     width: '100%',
-    overflow: 'hidden'
+    overflow: 'hidden',
+    backgroundColor: 'transparent'
   },
   chatStage: {
     flex: 1,
     position: 'relative'
   },
+  headerDock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 40
+  },
   tabBarDock: {
     position: 'absolute',
     zIndex: 40
-  },
-  edgeSwipeZone: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: edgeSwipeWidth,
-    zIndex: 5,
-    direction: 'ltr'
-  },
-  edgeSwipeZoneLtr: {
-    left: 0
-  },
-  edgeSwipeZoneRtl: {
-    right: 0
-  },
-  edgeSwipeZoneChat: {
-    bottom: chatEdgeSwipeBottomInset
-  },
-  edgeSwipeHandle: {
-    flex: 1,
-    width: '100%'
-  },
-  /** Chat: swipe handle only in the upper strip — composer/send stay touchable below */
-  edgeSwipeHandleChat: {
-    flex: 0,
-    height: 72
   }
 });

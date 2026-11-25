@@ -75,6 +75,7 @@ function PasswordField({
         autoComplete={autoComplete}
         textContentType={textContentType}
         autoCapitalize="none"
+        direction="ltr"
         style={[styles.input, styles.passwordInput, isRtl ? styles.passwordInputRtl : styles.passwordInputLtr, inputStyle]}
       />
       <Pressable
@@ -103,8 +104,8 @@ type AuthScreenProps = {
 
 export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
-  const scrollContentStyle = [styles.content, { paddingBottom: scrollBottomPadding }];
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
+  const scrollContentStyle = [styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }];
   const login = useAuthStore((state) => state.login);
   const googleSignIn = useAuthStore((state) => state.googleSignIn);
   const appleSignIn = useAuthStore((state) => state.appleSignIn);
@@ -134,7 +135,6 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
   const submittedEmail = email.trim();
   const submittedPhone = phone.trim();
   const textAlign = isRtl ? styles.rtl : styles.ltr;
-  const inputAlign = isRtl ? styles.inputRtl : styles.inputLtr;
   const showGoogleSignIn = isFirebaseConfigured();
   const showAppleSignIn = isAppleSignInSupported();
 
@@ -566,7 +566,7 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
             onChangeText={setPassword}
             placeholder={t.auth.password}
             isRtl={isRtl}
-            inputStyle={inputAlign}
+            inputStyle={styles.input}
             autoComplete="new-password"
             textContentType="newPassword"
             showLabel={t.auth.showPassword}
@@ -577,7 +577,7 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
             onChangeText={setConfirmPassword}
             placeholder={t.auth.confirmPassword}
             isRtl={isRtl}
-            inputStyle={inputAlign}
+            inputStyle={styles.input}
             autoComplete="new-password"
             textContentType="newPassword"
             showLabel={t.auth.showPassword}
@@ -608,7 +608,7 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
           autoComplete="name"
           textContentType="name"
           autoCapitalize="words"
-          style={[styles.input, inputAlign]}
+          style={styles.input}
         />
         <AppTextInput
           value={email}
@@ -618,7 +618,8 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
           autoComplete="email"
           textContentType="emailAddress"
           keyboardType="email-address"
-          style={[styles.input, inputAlign]}
+          direction="ltr"
+          style={styles.input}
         />
 
         {error ? <AppText style={[styles.error, textAlign]}>{error}</AppText> : null}
@@ -690,7 +691,8 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
             placeholder={t.auth.email}
             autoCapitalize="none"
             keyboardType="email-address"
-            style={[styles.input, inputAlign]}
+            direction="ltr"
+            style={styles.input}
           />
         ) : (
           <>
@@ -700,7 +702,8 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
               onChangeText={setPassword}
               placeholder={t.auth.newPassword}
               secureTextEntry
-              style={[styles.input, inputAlign]}
+              direction="ltr"
+              style={styles.input}
             />
           </>
         )}
@@ -741,14 +744,15 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
         autoComplete="email"
         textContentType="emailAddress"
         keyboardType="email-address"
-        style={[styles.input, inputAlign]}
+        direction="ltr"
+        style={styles.input}
       />
       <PasswordField
         value={password}
         onChangeText={setPassword}
         placeholder={t.auth.password}
         isRtl={isRtl}
-        inputStyle={inputAlign}
+        inputStyle={styles.input}
         autoComplete="password"
         textContentType="password"
         showLabel={t.auth.showPassword}

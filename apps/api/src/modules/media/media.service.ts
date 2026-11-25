@@ -1,14 +1,17 @@
+import fs from 'node:fs/promises';
+
 import { env } from '../../config/env';
 import { ApiError } from '../../shared/utils/api-error';
 import { getMediaKey, isMediaReference } from '../../shared/utils/media-reference';
 import { getPublicMediaAccess, getPublicMediaBaseUrl } from '../../shared/utils/media-reference';
 import { mediaStorage } from '../../shared/utils/media-storage';
+import { enqueueMediaUploadJob, getMediaUploadJobStatus } from './media-upload.jobs';
 import type { UploadMediaQuery } from './media.validation';
 
 const allowedImageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const allowedVideoMimeTypes = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 const allowedDocumentMimeTypes = new Set(['application/pdf']);
-const maxMediaSizeBytes = 10 * 1024 * 1024;
+const maxMediaSizeBytes = 25 * 1024 * 1024;
 const maxDocumentSizeBytes = 8 * 1024 * 1024;
 const objectKeyPattern = /^[a-z0-9][a-z0-9/_-]*\.[a-z0-9]+$/i;
 
@@ -59,11 +62,7 @@ export class MediaService {
     }
   }
 
-  async upload(file: Express.Multer.File | undefined, query: UploadMediaQuery) {
-    if (!file) {
-      throw new ApiError(400, 'File is required');
-    }
-
+  private assertUploadAllowed(file: Express.Multer.File, query: UploadMediaQuery) {
     const isVideo = allowedVideoMimeTypes.has(file.mimetype);
     const isImage = allowedImageMimeTypes.has(file.mimetype);
     const isDocument = allowedDocumentMimeTypes.has(file.mimetype);
@@ -77,13 +76,45 @@ export class MediaService {
     if (file.size > maxSize) {
       throw new ApiError(400, isVideo ? 'Video is too large' : isDocument ? 'Document is too large' : 'File is too large');
     }
+  }
 
-    return mediaStorage.upload({
-      buffer: file.buffer,
-      fileName: file.originalname,
-      contentType: file.mimetype,
-      folder: query.folder
-    });
+  private async removeTempFile(filePath: string | undefined) {
+    if (!filePath) return;
+    await fs.rm(filePath, { force: true }).catch(() => undefined);
+  }
+
+  /**
+   * Accept the file onto disk and enqueue background S3 upload.
+   * Returns a jobId immediately so the HTTP request does not wait on PutObject.
+   */
+  async enqueueUpload(file: Express.Multer.File | undefined, query: UploadMediaQuery, userId: string) {
+    if (!file) {
+      throw new ApiError(400, 'File is required');
+    }
+
+    if (!file.path) {
+      throw new ApiError(500, 'Upload temp file missing');
+    }
+
+    try {
+      this.assertUploadAllowed(file, query);
+
+      return await enqueueMediaUploadJob({
+        tempPath: file.path,
+        folder: query.folder,
+        contentType: file.mimetype,
+        fileName: file.originalname,
+        userId,
+        size: file.size
+      });
+    } catch (error) {
+      await this.removeTempFile(file.path);
+      throw error;
+    }
+  }
+
+  getUploadJobStatus(jobId: string, userId: string) {
+    return getMediaUploadJobStatus(jobId, userId);
   }
 }
 

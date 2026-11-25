@@ -9,6 +9,7 @@ export type UserAuthUser = {
   phone?: string | null;
   role: string;
   avatar?: string | null;
+  coverUrl?: string | null;
   bio?: string | null;
   isVerified?: boolean;
   trustBadgeApproved?: boolean;

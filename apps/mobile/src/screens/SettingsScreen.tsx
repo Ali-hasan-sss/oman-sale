@@ -20,7 +20,7 @@ type SettingsScreenProps = {
 
 export function SettingsScreen({ onOpenTerms, onOpenPrivacy, onOpenRefund }: SettingsScreenProps) {
   const { t, isRtl, toggleLocale } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -49,7 +49,7 @@ export function SettingsScreen({ onOpenTerms, onOpenPrivacy, onOpenRefund }: Set
   return (
     <View style={styles.flex}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+        contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
         showsVerticalScrollIndicator={false}
       >
         <AppText style={[styles.title, isRtl ? styles.rtl : styles.ltr]}>{t.settings.title}</AppText>

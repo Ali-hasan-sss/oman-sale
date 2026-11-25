@@ -8,17 +8,18 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  TextInput,
   View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../components/AppText';
+import { AppTextInput } from '../components/AppTextInput';
 import { ListingCoverImage } from '../components/ListingCoverImage';
 import { ChatThreadSkeleton } from '../components/skeleton';
 import { CHAT_THREAD_BAR_BODY_HEIGHT } from '../constants/chat-layout';
 import { formatChatTime, formatPrice } from '../data';
 import { useI18n } from '../i18n';
+import { resolveChatPeerDisplay } from '../lib/chat-peer';
 import { alignSelfEnd, alignSelfStart, insetEnd, itemsAlignStart, rowDirection } from '../lib/layout-direction';
 import { getListingLocationLabel } from '../lib/oman-locations';
 import { getRealtimeSocket } from '../lib/realtime/socket';
@@ -141,21 +142,29 @@ export function ChatConversationScreen({
   }, [conversationId]);
 
   useEffect(() => {
+    const peer = resolveChatPeerDisplay({
+      ad: conversation?.ad,
+      otherUser,
+      locale
+    });
+
     setThreadBar({
       conversationId,
-      peerId: otherUser?.id,
-      peerName: otherUser?.fullName ?? '',
-      peerAvatar: otherUser?.avatar ?? null,
-      peerPhone: otherUser?.phone ?? null,
+      peerId: peer?.peerUserId ?? otherUser?.id,
+      peerName: peer?.name ?? otherUser?.fullName ?? '',
+      peerAvatar: peer?.avatar ?? otherUser?.avatar ?? null,
+      peerPhone: peer?.phone ?? otherUser?.phone ?? null,
+      peerKind: peer?.kind,
+      storeSlug: peer?.kind === 'store' ? peer.storeSlug : null,
+      sellerId: peer?.kind === 'user' ? peer.sellerId : otherUser?.id ?? null,
       isLoading
     });
   }, [
+    conversation?.ad,
     conversationId,
     isLoading,
-    otherUser?.avatar,
-    otherUser?.fullName,
-    otherUser?.id,
-    otherUser?.phone,
+    locale,
+    otherUser,
     setThreadBar
   ]);
 
@@ -411,15 +420,15 @@ export function ChatConversationScreen({
 
       <View style={styles.composerDock}>
         <View style={[styles.composer, rowDirection(isRtl), { paddingBottom: composerPadBottom }]}>
-          <TextInput
+          <AppTextInput
             value={draft}
             onChangeText={updateDraft}
             onFocus={() => scrollToBottomReliable(true)}
             placeholder={text.placeholder}
             placeholderTextColor={colors.muted}
             multiline
-            style={[styles.input, isRtl && styles.inputRtl]}
-            textAlign={isRtl ? 'right' : 'left'}
+            direction={isRtl ? 'rtl' : 'ltr'}
+            style={styles.input}
           />
           <Pressable
             style={[styles.sendBtn, !draft.trim() && styles.sendBtnDisabled]}
@@ -429,7 +438,12 @@ export function ChatConversationScreen({
             {isSending ? (
               <ActivityIndicator color="#fff" size="small" />
             ) : (
-              <Ionicons name="send" size={20} color="#fff" style={styles.sendIcon} />
+              <Ionicons
+                name="send"
+                size={20}
+                color="#fff"
+                style={isRtl ? styles.sendIconOutwardRtl : styles.sendIconOutwardLtr}
+              />
             )}
           </Pressable>
         </View>
@@ -719,8 +733,11 @@ const styles = StyleSheet.create({
   sendBtnDisabled: {
     backgroundColor: colors.line
   },
-  sendIcon: {
+  sendIconOutwardRtl: {
     transform: [{ scaleX: -1 }]
+  },
+  sendIconOutwardLtr: {
+    transform: [{ scaleX: 1 }]
   },
   textRtl: {
     textAlign: 'right'

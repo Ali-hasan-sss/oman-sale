@@ -3,7 +3,7 @@ import { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { AppText } from './AppText';
-import { CategoryChipsSkeleton } from './skeleton';
+import { HomeCategoriesGridSkeleton } from './skeleton';
 import { SectionHeader } from './vertex/SectionHeader';
 import { useI18n } from '../i18n';
 import { CategoryIcon } from '../lib/category-icons';
@@ -36,7 +36,10 @@ type HomeCategoriesSectionProps = {
 export function HomeCategoriesSection({ onCategoryPress, onBrowseOffers }: HomeCategoriesSectionProps) {
   const { locale, isRtl, t } = useI18n();
   const { width } = useWindowDimensions();
-  const cardWidth = (width - 32 - 12) / 2;
+  const gap = 12;
+  const pad = 16;
+  const cardWidth = (width - pad * 2 - gap) / 2;
+  const visualSize = Math.min(72, Math.round(cardWidth * 0.42));
   const categories = useListingsStore((state) => state.categories);
   const isLoading = useListingsStore((state) => state.isLoadingCategories);
   const hasLoadedCategories = useListingsStore((state) => state.hasLoadedCategories);
@@ -67,11 +70,12 @@ export function HomeCategoriesSection({ onCategoryPress, onBrowseOffers }: HomeC
       />
 
       {showSkeleton ? (
-        <CategoryChipsSkeleton count={4} />
+        <HomeCategoriesGridSkeleton count={4} />
       ) : (
         <View style={[styles.grid, rowDirection(isRtl)]}>
           {rootCategories.map((category, index) => {
             const tone = pastel[index % pastel.length]!;
+            const hasImage = Boolean(category.iconImageUrl);
             return (
               <Pressable
                 key={category.id}
@@ -84,14 +88,30 @@ export function HomeCategoriesSection({ onCategoryPress, onBrowseOffers }: HomeC
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFill}
                 />
-                <AppText style={styles.cardTitle} numberOfLines={2}>
-                  {getCategoryLabel(category, locale)}
-                </AppText>
-                <AppText style={styles.cardMeta}>
-                  {category._count?.ads ?? 0} {t.home.adCount}
-                </AppText>
-                <View style={[styles.icon, insetEnd(isRtl, 14)]}>
-                  <CategoryIcon icon={category.icon} iconImageUrl={category.iconImageUrl} size={56} color={tone.fg} />
+                <View style={[styles.copy, { paddingBottom: visualSize + 16 }]}>
+                  <AppText style={styles.cardTitle} numberOfLines={2}>
+                    {getCategoryLabel(category, locale)}
+                  </AppText>
+                  <AppText style={styles.cardMeta}>
+                    {category._count?.ads ?? 0} {t.home.adCount}
+                  </AppText>
+                </View>
+                <View
+                  style={[
+                    styles.visual,
+                    insetEnd(isRtl, 12),
+                    hasImage
+                      ? styles.visualImage
+                      : { backgroundColor: tone.bg, borderRadius: visualSize * 0.28, padding: 6 }
+                  ]}
+                >
+                  <CategoryIcon
+                    icon={category.icon}
+                    iconImageUrl={category.iconImageUrl}
+                    size={hasImage ? visualSize : visualSize * 0.72}
+                    color={tone.fg}
+                    frame={hasImage}
+                  />
                 </View>
               </Pressable>
             );
@@ -113,12 +133,12 @@ const styles = StyleSheet.create({
     gap: 12
   },
   card: {
-    height: 150,
+    minHeight: 150,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
     overflow: 'hidden',
-    padding: 14,
+    paddingTop: 14,
+    paddingHorizontal: 14,
+    paddingBottom: 12,
     backgroundColor: '#fff',
     shadowColor: '#0f172a',
     shadowOpacity: 0.05,
@@ -130,7 +150,12 @@ const styles = StyleSheet.create({
     opacity: 0.92,
     transform: [{ scale: 0.98 }]
   },
+  copy: {
+    width: '100%',
+    zIndex: 1
+  },
   cardTitle: {
+    width: '100%',
     fontWeight: '900',
     color: colors.ink,
     fontSize: 15,
@@ -141,12 +166,16 @@ const styles = StyleSheet.create({
     color: '#64748b',
     fontSize: 12
   },
-  icon: {
+  visual: {
     position: 'absolute',
     bottom: 12,
     shadowColor: '#0f172a',
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.18,
     shadowRadius: 8,
-    shadowOffset: { width: 0, height: 8 }
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 2
+  },
+  visualImage: {
+    shadowOpacity: 0.12
   }
 });

@@ -36,7 +36,8 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '900',
     color: colors.ink,
-    flex: 1
+    flex: 1,
+    minWidth: 0
   },
   action: {
     fontSize: 14,

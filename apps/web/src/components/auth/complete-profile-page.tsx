@@ -13,6 +13,7 @@ import { SiteFooter } from '@/components/home/site-footer';
 import { UserSiteHeader } from '@/components/navigation/user-site-header';
 import { api } from '@/lib/api';
 import { resolveApiErrorMessage } from '@/lib/api-errors';
+import { resolvePostLoginPath } from '@/lib/auth-return-url';
 import { getAuthMessages, useI18n } from '@/lib/i18n';
 import { isValidPhoneE164 } from '@/lib/phone/phone-utils';
 import { getStoredUser, getUserAccessToken, saveUser, type UserAuthUser } from '@/lib/user-auth';
@@ -129,7 +130,9 @@ export function CompleteProfilePage() {
       const user = response.data.data.user;
       saveUser(user);
       setSession({ accessToken: getUserAccessToken(), user });
-      router.push(localizedPath('/'));
+      const returnUrl =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('returnUrl') : null;
+      router.push(resolvePostLoginPath(localizedPath, returnUrl, '/'));
     } catch (completeError) {
       setError(resolveApiErrorMessage(completeError, m.errors, authMessages.completeProfileError));
     } finally {

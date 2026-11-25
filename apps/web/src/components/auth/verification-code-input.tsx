@@ -27,7 +27,7 @@ export function VerificationCodeInput({ disabled, onChange, value }: { disabled?
   };
 
   return (
-    <div dir="ltr" className="grid grid-cols-6 gap-2">
+    <div dir="ltr" className="grid grid-cols-6 gap-1.5 sm:gap-2">
       {digits.map((digit, index) => (
         <input
           key={index}
@@ -42,7 +42,7 @@ export function VerificationCodeInput({ disabled, onChange, value }: { disabled?
           onPaste={paste}
           onKeyDown={(event) => keyDown(event, index)}
           onChange={(event) => setDigit(index, event.target.value.replace(/\D/g, '').slice(-1))}
-          className="h-14 rounded-xl border border-gray-300 text-center text-2xl font-black outline-none focus:border-green-500 focus:ring-2 focus:ring-green-100"
+          className="h-12 min-w-0 rounded-xl border border-gray-300 text-center text-xl font-black sm:h-14 sm:text-2xl outline-none focus:border-green-500 focus:ring-2 focus:ring-green-100"
         />
       ))}
     </div>

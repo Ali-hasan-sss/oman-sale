@@ -108,6 +108,8 @@ export type OwnerStore = {
   trustBadgeApproved?: boolean;
   accessStatus: 'ACTIVE' | 'TRIAL' | 'TRIAL_EXPIRED' | 'SUBSCRIPTION_EXPIRED' | 'DISABLED';
   requiresPayment: boolean;
+  /** Ads created in the current subscription period (includes soft-deleted). */
+  listingsConsumed?: number;
   rootCategory?: { id?: string; nameAr?: string; nameEn?: string };
   subscriptions: Array<{
     id: string;

@@ -1,5 +1,5 @@
-import { useCallback, useEffect } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { InteractionManager, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { usePreservedScroll } from '../hooks/use-preserved-scroll';
 
@@ -49,24 +49,34 @@ export function HomeScreen({
   onAddListing
 }: HomeScreenProps) {
   const { locale, t } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const preservedScroll = usePreservedScroll('home');
   const listings = useListingsStore((state) => state.latest);
   const isLoading = useListingsStore((state) => state.isLoadingLatest);
   const isRefreshing = useListingsStore((state) => state.isRefreshingLatest);
   const hasLoadedLatest = useListingsStore((state) => state.hasLoadedLatest);
   const loadLatest = useListingsStore((state) => state.loadLatest);
+  // Mount below-the-fold after the enter transition so home feels as light as other tabs.
+  const [showDeferred, setShowDeferred] = useState(false);
 
   useEffect(() => {
+    const task = InteractionManager.runAfterInteractions(() => {
+      setShowDeferred(true);
+    });
+    return () => task.cancel();
+  }, []);
+
+  useEffect(() => {
+    if (!showDeferred) return;
     const { hasLoadedLatest } = useListingsStore.getState();
     loadLatest({ refresh: hasLoadedLatest }).catch(() => undefined);
-  }, [locale, loadLatest]);
+  }, [locale, loadLatest, showDeferred]);
 
   const handleRefresh = useCallback(() => {
     loadLatest({ refresh: true }).catch(() => undefined);
   }, [loadLatest]);
 
-  const showLatestSkeleton = isLoading && !hasLoadedLatest;
+  const showLatestSkeleton = (isLoading && !hasLoadedLatest) || !showDeferred;
 
   return (
     <ScrollView
@@ -77,7 +87,7 @@ export function HomeScreen({
       onContentSizeChange={preservedScroll.onContentSizeChange}
       scrollEventThrottle={preservedScroll.scrollEventThrottle}
       style={preservedScroll.hiddenStyle}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
@@ -85,14 +95,20 @@ export function HomeScreen({
           onRefresh={handleRefresh}
           colors={[colors.brand]}
           tintColor={colors.brand}
+          progressViewOffset={scrollTopPadding}
         />
       }
     >
-      <HomeHeroSection onBrowseOffers={onBrowseOffers} onAddListing={onAddListing} />
+      <HomeHeroSection
+        onBrowseOffers={onBrowseOffers}
+        onAddListing={onAddListing}
+        deferHeavy
+        bleedTopInset={scrollTopPadding}
+      />
       <HeroBannersSection />
       <HomeCreateStoreBanner onCreateStore={onCreateStore} />
       <HomeCategoriesSection onCategoryPress={onCategoryPress} onBrowseOffers={onBrowseOffers} />
-      <HeroBannersSection placement="HOME_BELOW_CATEGORIES" />
+      {showDeferred ? <HeroBannersSection placement="HOME_BELOW_CATEGORIES" /> : null}
 
       <View style={styles.section}>
         <SectionTitle title={t.home.latest} actionLabel={t.common.viewAll} onAction={onBrowseOffers} />
@@ -115,23 +131,27 @@ export function HomeScreen({
         )}
       </View>
 
-      <HomeArticlesSection onOpenArticle={onArticlePress} onBrowseNews={onBrowseNews} />
-      <HeroBannersSection placement="HOME_BELOW_ARTICLES" />
-      <HomeTourismSection onDestinationPress={onDestinationPress} />
-      <HomeWhySection
-        bottomInset={scrollBottomPadding}
-        onBrowseNews={onBrowseNews}
-        onOpenTerms={onOpenTerms}
-        onOpenPrivacy={onOpenPrivacy}
-        onOpenRefund={onOpenRefund}
-      />
+      {showDeferred ? (
+        <>
+          <HomeArticlesSection onOpenArticle={onArticlePress} onBrowseNews={onBrowseNews} />
+          <HeroBannersSection placement="HOME_BELOW_ARTICLES" />
+          <HomeTourismSection onDestinationPress={onDestinationPress} />
+          <HomeWhySection
+            bottomInset={0}
+            onBrowseNews={onBrowseNews}
+            onOpenTerms={onOpenTerms}
+            onOpenPrivacy={onOpenPrivacy}
+            onOpenRefund={onOpenRefund}
+          />
+        </>
+      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   content: {
-    backgroundColor: '#f8fafc'
+    backgroundColor: colors.background
   },
   section: {
     paddingHorizontal: 16,

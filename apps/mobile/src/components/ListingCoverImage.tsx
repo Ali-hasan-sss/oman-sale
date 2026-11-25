@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image, StyleSheet, View, type ImageSourcePropType, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 
+import { LazyRemoteImage } from './LazyRemoteImage';
 import { resolveDeviceMediaUrl } from '../lib/media-url';
 import { colors } from '../theme';
 
@@ -18,13 +19,28 @@ type ListingCoverImageProps = {
   variant?: ListingCoverVariant;
   fallbackSource?: ImageSourcePropType;
   style?: StyleProp<ViewStyle | ImageStyle>;
+  /** Load immediately (detail heroes / active gallery slide). */
+  priority?: boolean;
 };
 
-export function ListingCoverImage({ uri, variant = 'card', fallbackSource, style }: ListingCoverImageProps) {
+const defaultFallbackLogo = require('../../assets/logo-symbol.png');
+
+export function ListingCoverImage({
+  uri,
+  variant = 'card',
+  fallbackSource = defaultFallbackLogo,
+  style,
+  priority = false
+}: ListingCoverImageProps) {
   const resolved = resolveDeviceMediaUrl(uri);
   if (resolved) {
     return (
-      <Image source={{ uri: resolved }} style={[styles.media, style as StyleProp<ImageStyle>]} resizeMode="cover" />
+      <LazyRemoteImage
+        uri={resolved}
+        priority={priority || variant === 'hero'}
+        style={[styles.media, style as StyleProp<ImageStyle>]}
+        resizeMode="cover"
+      />
     );
   }
 
@@ -54,7 +70,7 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.brandSoft
+    backgroundColor: 'transparent'
   },
   fallbackLogo: {
     width: '72%',

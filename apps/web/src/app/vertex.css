@@ -204,6 +204,29 @@
     box-shadow 0.25s,
     filter 0.25s;
 }
+/* Oman-green gradient for brand buttons (same layered structure / shadow as the Vertex glow button) */
+.vx a.bg-brand-600,
+.vx button.bg-brand-600,
+.vx a.bg-green-600,
+.vx-hero a.btn-quick-sell,
+.vx-hero span.btn-quick-sell,
+.vx-hero button.btn-quick-sell {
+  background: linear-gradient(
+    to top,
+    #7ed9a8 1px,
+    #5ecf90 2px,
+    #3ec478 3px,
+    #2ab56a 4px,
+    #1a9f58 6px,
+    #168c4e 8px,
+    #137a44 11px,
+    #10693b 14px,
+    #0d5832 18px,
+    #0a4729 24px,
+    #083820 32px,
+    #062a18 100%
+  ) !important;
+}
 .vx a.bg-brand-600::after,
 .vx button.bg-brand-600::after,
 .vx a.bg-green-600::after,

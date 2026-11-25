@@ -211,6 +211,7 @@ model User {
   phone            String?   @unique
   password         String
   avatar           String?
+  coverUrl         String?
   googleId         String?   @unique
   appleId          String?   @unique
   profileCompleted Boolean   @default(true)

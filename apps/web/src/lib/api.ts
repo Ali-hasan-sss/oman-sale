@@ -2,6 +2,7 @@ import axios, { type AxiosInstance } from 'axios';
 
 import { ApiErrorCodes, getApiErrorCode } from './api-errors';
 import { getApiBaseUrl } from './api-base-url';
+import { buildLoginPathWithReturn, getCurrentReturnUrl } from './auth-return-url';
 import { getDeviceId } from './device-id';
 import { clearUserSession, getUserAccessToken, getUserRefreshToken, saveUserTokens, type UserAuthSession } from './user-auth';
 import { useAuthStore } from '@/store/auth-store';
@@ -54,7 +55,9 @@ const isOnCompleteProfilePage = () => {
 
 const redirectToUserLogin = () => {
   clearUserSession();
-  window.location.assign(getUserLoginPath());
+  useAuthStore.getState().clearSession();
+  const loginPath = buildLoginPathWithReturn(getUserLoginPath(), getCurrentReturnUrl());
+  window.location.assign(loginPath);
 };
 
 const refreshUserTokens = async () => {

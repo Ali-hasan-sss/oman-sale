@@ -1,10 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createContext, PropsWithChildren, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { View, type ViewStyle } from 'react-native';
 
 import type { Locale } from './types';
 
 const localeKey = 'oman_sale_mobile_locale';
+const legacyRtlGuardKey = 'oman_sale_mobile_rtl_reload_guard';
+const legacyRtlStartupGuardKey = 'oman_sale_mobile_rtl_startup_guard';
 
 const dictionary = {
   ar: {
@@ -298,9 +300,12 @@ const dictionary = {
       videoTitle: 'اضغط لرفع فيديو قصير للإعلان',
       videoHint: 'اختياري',
       uploading: 'جاري رفع الملفات...',
+      processing: 'جاري المعالجة...',
+      cancelUpload: 'إلغاء الرفع',
+      uploaded: 'تم الرفع',
       removeImage: 'إزالة',
       uploadError: 'تعذر رفع الملف. حاول مرة أخرى.',
-      videoTooLarge: 'حجم الفيديو أكبر من المسموح. الحد الأقصى 10 ميغابايت.',
+      videoTooLarge: 'حجم الفيديو أكبر من المسموح. الحد الأقصى 25 ميغابايت.',
       publish: 'نشر الإعلان',
       proceedToPayment: 'متابعة الدفع',
       publishing: 'جاري النشر...',
@@ -335,6 +340,10 @@ const dictionary = {
       createStore: 'إنشاء متجر',
       changeLogo: 'تغيير الشعار',
       changeCover: 'تغيير الغلاف',
+      uploading: 'جاري الرفع...',
+      processing: 'جاري المعالجة...',
+      cancelUpload: 'إلغاء الرفع',
+      uploaded: 'تم الرفع',
       bioAr: 'نبذة (عربي)',
       bioEn: 'نبذة (إنجليزي)',
       save: 'حفظ التغييرات',
@@ -354,9 +363,10 @@ const dictionary = {
       daysConsumed: 'أيام مستهلكة',
       daysRemaining: 'أيام متبقية',
       dayUnit: 'يوم',
-      listingsBaselineHint: 'عروض محمولة',
-      listingsPlanAllowanceHint: 'حد الخطة',
+      listingsBaselineHint: 'عروض سابقة ظاهرة',
+      listingsPlanAllowanceHint: 'حد الخطة للفترة',
       listingsTotalHint: 'الإجمالي',
+      listingsSlotsStickyHint: 'حذف العرض لا يحرر حصة الخطة خلال فترة الاشتراك الحالية.',
       renew: 'تجديد الاشتراك',
       renewFree: 'تجديد مجاني',
       activatePaid: 'تفعيل الاشتراك المدفوع',
@@ -494,7 +504,18 @@ const dictionary = {
       loadError: 'تعذر تحميل البيانات.',
       createError: 'تعذر إنشاء المتجر. تحقق من البيانات وحاول مرة أخرى.',
       noPlans: 'لا توجد خطط متاحة لهذه الفئة حالياً.',
-      alreadyHasStore: 'لديك متجر مرتبط بحسابك بالفعل.'
+      alreadyHasStore: 'لديك متجر مرتبط بحسابك بالفعل.',
+      phoneVerifyTitle: 'تأكيد رقم التواصل',
+      phoneVerifySubtitleWhatsapp: 'أدخل رمز التحقق المكوّن من 6 أرقام.',
+      phoneVerifySubtitleSms: 'أدخل رمز التحقق المكوّن من 6 أرقام.',
+      phoneCodeSentTo: 'تم إرسال رمز التحقق إلى',
+      phoneCodeChannelHintWhatsapp: 'تحقق من رسائل واتساب على هذا الرقم.',
+      phoneCodeChannelHintSms: 'تحقق من الرسائل النصية على هذا الرقم.',
+      changePhoneNumber: 'تغيير الرقم',
+      sendPhoneCode: 'إرسال رمز التحقق',
+      verifyPhoneButton: 'تأكيد الرقم',
+      phoneVerificationRequired: 'يجب تأكيد رقم التواصل الجديد قبل إنشاء المتجر.',
+      phoneVerifiedSuccess: 'تم تأكيد رقم التواصل بنجاح.'
     },
     chat: {
       title: 'دردشاتي',
@@ -556,6 +577,13 @@ const dictionary = {
       avatarHint: 'ارفع صورة واضحة لحسابك أو اترك الأيقونة الافتراضية.',
       changePhoto: 'تغيير الصورة',
       removePhoto: 'إزالة الصورة',
+      changeCover: 'تغيير الغلاف',
+      removeCover: 'إزالة الغلاف',
+      coverHint: 'غلاف عام يظهر في صفحة ملفك للزوار.',
+      uploading: 'جاري الرفع...',
+      processing: 'جاري المعالجة...',
+      cancelUpload: 'إلغاء الرفع',
+      uploaded: 'تم الرفع',
       fullName: 'الاسم الكامل',
       email: 'البريد الإلكتروني',
       emailHint: 'لتغيير البريد استخدم النموذج أدناه وأكّد الرمز المرسل إلى البريد الجديد.',
@@ -619,14 +647,15 @@ const dictionary = {
     },
     globalSearch: {
       title: 'البحث',
-      hint: 'ابحث في العروض والمقالات والمتاجر والفئات في Oman Sale.',
-      placeholder: 'ابحث عن عروض، مقالات، متاجر، أو فئات...',
+      hint: 'ابحث عن أي شيء داخل التطبيق',
+      placeholder: 'عروض، فئات، شاشات، إعدادات...',
       search: 'بحث',
       queryLabel: 'نتائج البحث عن',
       categories: 'الفئات',
       listings: 'العروض',
       articles: 'المقالات',
       stores: 'المتاجر',
+      pages: 'الشاشات والإعدادات',
       empty: 'لا توجد نتائج مطابقة.',
       viewAll: 'عرض الكل',
       suggestionsLoading: 'جاري تحميل الاقتراحات...',
@@ -636,6 +665,8 @@ const dictionary = {
       suggestionArticle: 'مقالة',
       suggestionStore: 'متجر',
       suggestionTourism: 'معلم',
+      suggestionScreen: 'صفحة',
+      suggestionSetting: 'إعداد',
       landmarks: 'المعالم'
     },
     landmark: {
@@ -679,6 +710,17 @@ const dictionary = {
       results: 'عرض',
       owner: 'المالك',
       noListings: 'لا توجد عروض نشطة في هذا المتجر بعد.',
+      loadMore: 'تحميل المزيد'
+    },
+    sellerPublic: {
+      loading: 'جاري تحميل الملف...',
+      notFound: 'ملف البائع غير موجود أو غير متاح.',
+      sellerProfile: 'ملف البائع',
+      sellerListings: 'عروض البائع',
+      listings: 'عرض',
+      results: 'عرض',
+      memberSince: 'عضو منذ',
+      noListings: 'لا توجد عروض نشطة لهذا البائع بعد.',
       loadMore: 'تحميل المزيد'
     },
     assistant: {
@@ -1002,9 +1044,12 @@ const dictionary = {
       videoTitle: 'Tap to upload a short listing video',
       videoHint: 'Optional',
       uploading: 'Uploading files...',
+      processing: 'Processing...',
+      cancelUpload: 'Cancel upload',
+      uploaded: 'Uploaded',
       removeImage: 'Remove',
       uploadError: 'Could not upload file. Please try again.',
-      videoTooLarge: 'The video is larger than allowed. The maximum size is 10 MB.',
+      videoTooLarge: 'The video is larger than allowed. The maximum size is 25 MB.',
       publish: 'Publish listing',
       proceedToPayment: 'Continue to payment',
       publishing: 'Publishing...',
@@ -1039,6 +1084,10 @@ const dictionary = {
       createStore: 'Create store',
       changeLogo: 'Change logo',
       changeCover: 'Change cover',
+      uploading: 'Uploading...',
+      processing: 'Processing...',
+      cancelUpload: 'Cancel upload',
+      uploaded: 'Uploaded',
       bioAr: 'Bio (Arabic)',
       bioEn: 'Bio (English)',
       save: 'Save changes',
@@ -1058,9 +1107,10 @@ const dictionary = {
       daysConsumed: 'Days used',
       daysRemaining: 'Days left',
       dayUnit: 'days',
-      listingsBaselineHint: 'Carried over',
-      listingsPlanAllowanceHint: 'Plan allowance',
+      listingsBaselineHint: 'Previous listings still visible',
+      listingsPlanAllowanceHint: 'Period plan allowance',
       listingsTotalHint: 'Total',
+      listingsSlotsStickyHint: 'Deleting a listing does not free a plan slot during the current subscription period.',
       renew: 'Renew subscription',
       renewFree: 'Free renewal',
       activatePaid: 'Activate paid subscription',
@@ -1198,7 +1248,18 @@ const dictionary = {
       loadError: 'Could not load data.',
       createError: 'Could not create the store. Check your details and try again.',
       noPlans: 'No plans are available for this category yet.',
-      alreadyHasStore: 'You already have a store linked to your account.'
+      alreadyHasStore: 'You already have a store linked to your account.',
+      phoneVerifyTitle: 'Verify contact phone',
+      phoneVerifySubtitleWhatsapp: 'Enter the 6-digit verification code.',
+      phoneVerifySubtitleSms: 'Enter the 6-digit verification code.',
+      phoneCodeSentTo: 'Verification code sent to',
+      phoneCodeChannelHintWhatsapp: 'Check WhatsApp messages on this number.',
+      phoneCodeChannelHintSms: 'Check SMS messages on this number.',
+      changePhoneNumber: 'Change number',
+      sendPhoneCode: 'Send verification code',
+      verifyPhoneButton: 'Verify number',
+      phoneVerificationRequired: 'You must verify the new contact phone before creating the store.',
+      phoneVerifiedSuccess: 'Contact phone verified successfully.'
     },
     chat: {
       title: 'My chats',
@@ -1260,6 +1321,13 @@ const dictionary = {
       avatarHint: 'Upload a clear profile photo or keep the default icon.',
       changePhoto: 'Change photo',
       removePhoto: 'Remove photo',
+      changeCover: 'Change cover',
+      removeCover: 'Remove cover',
+      coverHint: 'A public cover shown on your seller profile page.',
+      uploading: 'Uploading...',
+      processing: 'Processing...',
+      cancelUpload: 'Cancel upload',
+      uploaded: 'Uploaded',
       fullName: 'Full name',
       email: 'Email address',
       emailHint: 'To change your email, use the form below and verify the code sent to the new address.',
@@ -1323,14 +1391,15 @@ const dictionary = {
     },
     globalSearch: {
       title: 'Search',
-      hint: 'Search listings, articles, stores, and categories across Oman Sale.',
-      placeholder: 'Search listings, articles, stores, or categories...',
+      hint: 'Search for anything in the app',
+      placeholder: 'Listings, categories, screens, settings...',
       search: 'Search',
       queryLabel: 'Results for',
       categories: 'Categories',
       listings: 'Listings',
       articles: 'Articles',
       stores: 'Stores',
+      pages: 'Screens & settings',
       empty: 'No matching results.',
       viewAll: 'View all',
       suggestionsLoading: 'Loading suggestions...',
@@ -1340,6 +1409,8 @@ const dictionary = {
       suggestionArticle: 'Article',
       suggestionStore: 'Store',
       suggestionTourism: 'Landmark',
+      suggestionScreen: 'Page',
+      suggestionSetting: 'Setting',
       landmarks: 'Landmarks'
     },
     landmark: {
@@ -1385,6 +1456,17 @@ const dictionary = {
       noListings: 'This store has no active listings yet.',
       loadMore: 'Load more'
     },
+    sellerPublic: {
+      loading: 'Loading profile...',
+      notFound: 'Seller profile not found or unavailable.',
+      sellerProfile: 'Seller profile',
+      sellerListings: 'Seller listings',
+      listings: 'listings',
+      results: 'listings',
+      memberSince: 'Member since',
+      noListings: 'This seller has no active listings yet.',
+      loadMore: 'Load more'
+    },
     assistant: {
       title: 'Oman Sale Assistant',
       openAssistant: 'Open assistant',
@@ -1419,7 +1501,7 @@ const dictionary = {
 
 type I18nContextValue = {
   locale: Locale;
-  /** true when Arabic is active — use `rowDirection(isRtl)` for rows, not Yoga `direction`. */
+  /** true when Arabic is active — use `rowDirection(isRtl)` for rows. */
   isRtl: boolean;
   directionStyle: ViewStyle;
   t: (typeof dictionary)[Locale];
@@ -1432,20 +1514,22 @@ export function I18nProvider({ children }: PropsWithChildren) {
   const [locale, setLocale] = useState<Locale>('ar');
 
   useEffect(() => {
+    AsyncStorage.multiRemove([legacyRtlGuardKey, legacyRtlStartupGuardKey]).catch(() => undefined);
     AsyncStorage.getItem(localeKey).then((storedLocale) => {
       if (storedLocale === 'ar' || storedLocale === 'en') setLocale(storedLocale);
     });
   }, []);
 
-  const toggleLocale = () => {
+  const isRtl = locale === 'ar';
+
+  // Instant switch — never forceRTL/reload (that desyncs JS vs native layout and can hang).
+  const toggleLocale = useCallback(() => {
     setLocale((current) => {
-      const next = current === 'ar' ? 'en' : 'ar';
+      const next: Locale = current === 'ar' ? 'en' : 'ar';
       AsyncStorage.setItem(localeKey, next).catch(() => undefined);
       return next;
     });
-  };
-
-  const isRtl = locale === 'ar';
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -1455,7 +1539,7 @@ export function I18nProvider({ children }: PropsWithChildren) {
       t: dictionary[locale],
       toggleLocale
     }),
-    [isRtl, locale]
+    [isRtl, locale, toggleLocale]
   );
 
   return (

@@ -91,6 +91,14 @@ storesRoutes.patch(
   asyncHandler(storesController.update)
 );
 
+storesRoutes.delete(
+  '/:id',
+  requireAuth,
+  ensureActiveUser,
+  validateRequest({ params: idParams }),
+  asyncHandler(storesController.remove)
+);
+
 storesRoutes.post(
   '/:id/activate-paid',
   requireAuth,

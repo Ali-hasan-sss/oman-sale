@@ -36,7 +36,7 @@ function stripHtml(value: string) {
 export function NewsScreen({ onOpenArticle }: NewsScreenProps) {
   const { locale, t, isRtl } = useI18n();
   const text = t.articles;
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const [categories, setCategories] = useState<ArticleCategory[]>([]);
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [query, setQuery] = useState('');
@@ -97,7 +97,7 @@ export function NewsScreen({ onOpenArticle }: NewsScreenProps) {
     <FlatList
       data={articles}
       keyExtractor={(item) => item.id}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}

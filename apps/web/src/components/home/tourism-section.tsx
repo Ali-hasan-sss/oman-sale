@@ -53,7 +53,7 @@ type ApiTourismDestination = {
 };
 
 export function TourismSection() {
-  const { locale, localizedPath, m } = useI18n();
+  const { dir, locale, localizedPath, m } = useI18n();
   const [apiDestinations, setApiDestinations] = useState<ApiTourismDestination[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -125,7 +125,7 @@ export function TourismSection() {
                 href={localizedPath(`/destination/${destination?.id ?? index + 1}`)}
                 className="group relative h-48 cursor-pointer overflow-hidden rounded-2xl transition-transform duration-300 hover:scale-105"
               >
-                <img src={destination?.image ?? experience.image} alt={destination?.title ?? title} className="h-full w-full object-cover" />
+                <img src={destination?.image ?? experience.image} alt={destination?.title ?? title} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-4">
                   <h3 className="mb-1 text-lg font-bold">{destination?.title ?? title}</h3>
@@ -136,7 +136,7 @@ export function TourismSection() {
             })}
           </div>
 
-          <div className="text-right">
+          <div className={dir === 'rtl' ? 'text-right' : 'text-left'}>
             <h2 className="mb-4 text-4xl font-black md:text-5xl">{m.home.tourismTitle}</h2>
             <p className="mb-8 text-lg leading-relaxed text-white/90">{m.home.tourismDescription}</p>
             <div className="mb-8 grid grid-cols-3 gap-6">

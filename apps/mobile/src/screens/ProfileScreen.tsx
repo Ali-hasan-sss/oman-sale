@@ -16,6 +16,7 @@ import { AppText } from '../components/AppText';
 import { AppTextInput } from '../components/AppTextInput';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { AvatarWithBanBadge } from '../components/AvatarWithBanBadge';
+import { UploadProgressBar, type UploadProgressStage } from '../components/UploadProgressBar';
 import { UserTrustBadgePanel } from '../components/trust-badge/UserTrustBadgePanel';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { KeyboardAwareScrollView } from '../components/KeyboardAwareScrollView';
@@ -24,6 +25,7 @@ import { VerificationCodeInput } from '../components/VerificationCodeInput';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
 import { rowDirection } from '../lib/layout-direction';
+import { resolveDeviceMediaUrl } from '../lib/media-url';
 import {
   changePasswordRequest,
   deleteAccountRequest,
@@ -32,6 +34,7 @@ import {
   updateProfileRequest,
   verifyEmailChangeRequest
 } from '../services/user.service';
+import { MediaUploadCancelledError, uploadAdMedia } from '../services/media.service';
 import { fetchPromotionCredits, type PromotionCredit } from '../services/promotions.service';
 import { fetchMyStores, type OwnerStore } from '../services/stores.service';
 import { useAuthStore } from '../stores';
@@ -86,8 +89,8 @@ function SectionCard({ children, icon }: { children: ReactNode; icon: keyof type
 
 export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: ProfileScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
-  const scrollContentStyle = [styles.scrollContent, { paddingBottom: scrollBottomPadding }];
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
+  const scrollContentStyle = [styles.scrollContent, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }];
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const setSession = useAuthStore((state) => state.setSession);
@@ -99,6 +102,17 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
   const [phone, setPhone] = useState('');
   const [bio, setBio] = useState('');
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+  const [avatarStage, setAvatarStage] = useState<UploadProgressStage>('idle');
+  const [avatarProgress, setAvatarProgress] = useState(0);
+  const [coverStage, setCoverStage] = useState<UploadProgressStage>('idle');
+  const [coverProgress, setCoverProgress] = useState(0);
+  const avatarSuccessTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coverSuccessTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const avatarAbortRef = useRef<AbortController | null>(null);
+  const coverAbortRef = useRef<AbortController | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -124,7 +138,6 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
   const [deleteAccountError, setDeleteAccountError] = useState('');
 
   const textAlign = isRtl ? styles.rtl : styles.ltr;
-  const inputAlign = isRtl ? styles.inputRtl : styles.inputLtr;
 
   const applyUser = useCallback((nextUser: User) => {
     setFullName(nextUser.fullName ?? '');
@@ -132,6 +145,9 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
     setPhone(nextUser.phone ?? '');
     setBio(nextUser.bio ?? '');
     setAvatar(nextUser.avatar ?? null);
+    setCoverUrl(nextUser.coverUrl ?? null);
+    setAvatarPreview(null);
+    setCoverPreview(null);
   }, []);
 
   const fetchedForUserIdRef = useRef<string | null>(null);
@@ -198,6 +214,7 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
   }, [accessToken, user?.id]);
 
   const pickAvatar = async () => {
+    if (avatarStage === 'uploading' || avatarStage === 'processing') return;
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       Alert.alert(t.common.appName, locale === 'ar' ? 'يرجى السماح بالوصول للصور.' : 'Please allow photo library access.');
@@ -208,19 +225,122 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
       mediaTypes: ['images'],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
-      base64: true
+      quality: 0.8
     });
 
     if (result.canceled || !result.assets[0]) return;
 
     const asset = result.assets[0];
-    if (asset.base64) {
-      const mime = asset.mimeType ?? 'image/jpeg';
-      setAvatar(`data:${mime};base64,${asset.base64}`);
-    } else if (asset.uri) {
-      setAvatar(asset.uri);
+    setProfileError('');
+    if (avatarSuccessTimer.current) clearTimeout(avatarSuccessTimer.current);
+    setAvatarPreview(asset.uri);
+    setAvatarProgress(0);
+    const controller = new AbortController();
+    avatarAbortRef.current = controller;
+
+    try {
+      const media = await uploadAdMedia({
+        uri: asset.uri,
+        name: asset.fileName || `avatar-${Date.now()}.jpg`,
+        mimeType: asset.mimeType || 'image/jpeg',
+        size: asset.fileSize,
+        kind: 'image',
+        folder: 'profiles',
+        signal: controller.signal,
+        onStageChange: setAvatarStage,
+        onProgress: setAvatarProgress
+      });
+      setAvatar(media.key);
+      setAvatarStage('success');
+      setAvatarProgress(1);
+      avatarSuccessTimer.current = setTimeout(() => {
+        setAvatarStage('idle');
+        setAvatarProgress(0);
+        setAvatarPreview(null);
+      }, 1600);
+    } catch (caught) {
+      setAvatarPreview(null);
+      setAvatarStage('idle');
+      setAvatarProgress(0);
+      if (!(caught instanceof MediaUploadCancelledError)) {
+        setProfileError(t.profile.profileError);
+      }
+    } finally {
+      avatarAbortRef.current = null;
     }
+  };
+
+  const pickCover = async () => {
+    if (coverStage === 'uploading' || coverStage === 'processing') return;
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(t.common.appName, locale === 'ar' ? 'يرجى السماح بالوصول للصور.' : 'Please allow photo library access.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [3, 1],
+      quality: 0.8
+    });
+
+    if (result.canceled || !result.assets[0]) return;
+
+    const asset = result.assets[0];
+    setProfileError('');
+    if (coverSuccessTimer.current) clearTimeout(coverSuccessTimer.current);
+    setCoverPreview(asset.uri);
+    setCoverProgress(0);
+    const controller = new AbortController();
+    coverAbortRef.current = controller;
+
+    try {
+      const media = await uploadAdMedia({
+        uri: asset.uri,
+        name: asset.fileName || `cover-${Date.now()}.jpg`,
+        mimeType: asset.mimeType || 'image/jpeg',
+        size: asset.fileSize,
+        kind: 'image',
+        folder: 'profiles',
+        signal: controller.signal,
+        onStageChange: setCoverStage,
+        onProgress: setCoverProgress
+      });
+      setCoverUrl(media.key);
+      setCoverStage('success');
+      setCoverProgress(1);
+      coverSuccessTimer.current = setTimeout(() => {
+        setCoverStage('idle');
+        setCoverProgress(0);
+        setCoverPreview(null);
+      }, 1600);
+    } catch (caught) {
+      setCoverPreview(null);
+      setCoverStage('idle');
+      setCoverProgress(0);
+      if (!(caught instanceof MediaUploadCancelledError)) {
+        setProfileError(t.profile.profileError);
+      }
+    } finally {
+      coverAbortRef.current = null;
+    }
+  };
+
+  const cancelAvatarUpload = () => {
+    avatarAbortRef.current?.abort();
+    avatarAbortRef.current = null;
+    setAvatarPreview(null);
+    setAvatarStage('idle');
+    setAvatarProgress(0);
+  };
+
+  const cancelCoverUpload = () => {
+    coverAbortRef.current?.abort();
+    coverAbortRef.current = null;
+    setCoverPreview(null);
+    setCoverStage('idle');
+    setCoverProgress(0);
   };
 
   const saveProfile = async () => {
@@ -233,7 +353,8 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
         fullName: fullName.trim(),
         phone: phone.trim() || undefined,
         bio: bio.trim() || undefined,
-        avatar
+        avatar,
+        coverUrl
       });
       const token = useAuthStore.getState().accessToken;
       const refreshToken = useAuthStore.getState().refreshToken;
@@ -322,7 +443,7 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
 
   if (!user) {
     return (
-      <View style={[styles.guestWrap, { paddingBottom: scrollBottomPadding }]}>
+      <View style={[styles.guestWrap, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}>
         <LinearGradient colors={HERO_GRADIENT} style={styles.guestHero}>
           <Ionicons name="person-circle-outline" size={72} color="rgba(255,255,255,0.9)" />
           <AppText style={styles.guestHeroTitle}>{t.common.profile}</AppText>
@@ -384,13 +505,64 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
 
         <View style={styles.card}>
           <View style={[styles.titleWithBadge, rowDirection(isRtl)]}>
-            <AppText style={[styles.cardTitle, textAlign]}>{t.profile.personalInfo}</AppText>
+            <AppText style={[styles.cardTitle, styles.titleWithBadgeText, textAlign]} numberOfLines={1}>
+              {t.profile.personalInfo}
+            </AppText>
             {user?.trustBadgeApproved ? <VerifiedBadge size="md" /> : null}
           </View>
 
+          <View style={styles.coverWrap}>
+            {coverPreview || coverUrl ? (
+              <Image
+                source={{ uri: coverPreview || resolveDeviceMediaUrl(coverUrl) || coverUrl || undefined }}
+                style={styles.coverImage}
+              />
+            ) : (
+              <View style={styles.coverPlaceholder}>
+                <Ionicons name="image-outline" size={28} color={colors.muted} />
+              </View>
+            )}
+            <View style={[styles.coverActions, rowDirection(isRtl)]}>
+              <Pressable
+                style={styles.coverBtn}
+                onPress={() => void pickCover()}
+                disabled={coverStage === 'uploading' || coverStage === 'processing'}
+              >
+                <AppText style={styles.coverBtnText}>{t.profile.changeCover}</AppText>
+              </Pressable>
+              {coverUrl ? (
+                <Pressable
+                  style={styles.coverBtnGhost}
+                  onPress={() => {
+                    setCoverUrl(null);
+                    setCoverPreview(null);
+                  }}
+                  disabled={coverStage === 'uploading' || coverStage === 'processing'}
+                >
+                  <AppText style={styles.coverBtnGhostText}>{t.profile.removeCover}</AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+          {coverStage !== 'idle' ? (
+            <View style={styles.avatarProgress}>
+              <UploadProgressBar
+                stage={coverStage}
+                ratio={coverProgress}
+                uploadingLabel={t.profile.uploading}
+                processingLabel={t.profile.processing}
+                cancelLabel={t.profile.cancelUpload}
+                uploadedLabel={t.profile.uploaded}
+                onCancel={coverStage === 'uploading' || coverStage === 'processing' ? cancelCoverUpload : undefined}
+                compact
+              />
+            </View>
+          ) : null}
+          <AppText style={[styles.avatarHint, textAlign, { marginBottom: 12 }]}>{t.profile.coverHint}</AppText>
+
           <View style={[styles.avatarRow, rowDirection(isRtl)]}>
             <AvatarWithBanBadge
-              uri={avatar}
+              uri={avatarPreview || (avatar ? resolveDeviceMediaUrl(avatar) || avatar : null)}
               fallbackLabel={avatarInitial}
               size={96}
               isBlocked={user?.isBlocked}
@@ -400,16 +572,41 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
             <View style={styles.avatarActions}>
               <AppText style={[styles.avatarHint, textAlign]}>{t.profile.avatarHint}</AppText>
               <View style={[styles.avatarButtons, rowDirection(isRtl)]}>
-                <Pressable style={[styles.secondaryButton, rowDirection(isRtl)]} onPress={pickAvatar}>
+                <Pressable
+                  style={[styles.secondaryButton, rowDirection(isRtl)]}
+                  onPress={() => void pickAvatar()}
+                  disabled={avatarStage === 'uploading' || avatarStage === 'processing'}
+                >
                   <Ionicons name="camera-outline" size={18} color={colors.brandDark} />
                   <AppText style={styles.secondaryButtonText}>{t.profile.changePhoto}</AppText>
                 </Pressable>
                 {avatar ? (
-                  <Pressable style={styles.ghostButton} onPress={() => setAvatar(null)}>
+                  <Pressable
+                    style={styles.ghostButton}
+                    onPress={() => {
+                      setAvatar(null);
+                      setAvatarPreview(null);
+                    }}
+                    disabled={avatarStage === 'uploading' || avatarStage === 'processing'}
+                  >
                     <AppText style={styles.ghostButtonText}>{t.profile.removePhoto}</AppText>
                   </Pressable>
                 ) : null}
               </View>
+              {avatarStage !== 'idle' ? (
+                <View style={styles.avatarProgress}>
+                  <UploadProgressBar
+                    stage={avatarStage}
+                    ratio={avatarProgress}
+                    uploadingLabel={t.profile.uploading}
+                    processingLabel={t.profile.processing}
+                    cancelLabel={t.profile.cancelUpload}
+                    uploadedLabel={t.profile.uploaded}
+                    onCancel={avatarStage === 'uploading' || avatarStage === 'processing' ? cancelAvatarUpload : undefined}
+                    compact
+                  />
+                </View>
+              ) : null}
             </View>
           </View>
 
@@ -417,7 +614,7 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
           <AppTextInput
             value={fullName}
             onChangeText={setFullName}
-            style={[styles.input, inputAlign]}
+            style={styles.input}
             placeholderTextColor={colors.muted}
           />
 
@@ -425,7 +622,8 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
           <AppTextInput
             value={phone}
             onChangeText={setPhone}
-            style={[styles.input, styles.ltrField]}
+            direction="ltr"
+            style={styles.input}
             keyboardType="phone-pad"
             placeholderTextColor={colors.muted}
           />
@@ -434,7 +632,8 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
           <AppTextInput
             value={email}
             editable={false}
-            style={[styles.input, styles.inputReadonly, styles.ltrField]}
+            direction="ltr"
+            style={[styles.input, styles.inputReadonly]}
           />
           <AppText style={[styles.fieldHint, textAlign]}>{t.profile.emailHint}</AppText>
 
@@ -442,7 +641,7 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
           <AppTextInput
             value={bio}
             onChangeText={setBio}
-            style={[styles.input, styles.textArea, inputAlign]}
+            style={[styles.input, styles.textArea]}
             multiline
             maxLength={500}
             placeholder={t.profile.bioPlaceholder}
@@ -475,7 +674,8 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
             value={currentPassword}
             onChangeText={setCurrentPassword}
             secureTextEntry
-            style={[styles.input, inputAlign]}
+            direction="ltr"
+            style={styles.input}
             placeholderTextColor={colors.muted}
           />
 
@@ -484,7 +684,8 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
             value={newPassword}
             onChangeText={setNewPassword}
             secureTextEntry
-            style={[styles.input, inputAlign]}
+            direction="ltr"
+            style={styles.input}
             placeholderTextColor={colors.muted}
           />
 
@@ -517,7 +718,8 @@ export function ProfileScreen({ onLogin, onManageStore, onCreateStore }: Profile
             }}
             keyboardType="email-address"
             autoCapitalize="none"
-            style={[styles.input, styles.ltrField]}
+            direction="ltr"
+            style={styles.input}
             placeholderTextColor={colors.muted}
           />
 
@@ -699,6 +901,11 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 12
   },
+  titleWithBadgeText: {
+    flex: 1,
+    minWidth: 0,
+    marginBottom: 0
+  },
   titleWithBadgeRtl: {
     flexDirection: 'row-reverse'
   },
@@ -734,6 +941,43 @@ const styles = StyleSheet.create({
     fontSize: 36,
     fontWeight: '900',
     color: colors.brand
+  },
+  coverWrap: {
+    height: 140,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: '#eef2f7',
+    marginBottom: 10
+  },
+  coverImage: { width: '100%', height: '100%' },
+  coverPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  coverActions: {
+    position: 'absolute',
+    end: 10,
+    bottom: 10,
+    start: 10,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 8
+  },
+  coverBtn: {
+    flexShrink: 1,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8
+  },
+  coverBtnText: { color: colors.ink, fontWeight: '800', fontSize: 12 },
+  coverBtnGhost: {
+    flexShrink: 1,
+    backgroundColor: 'rgba(15,23,42,0.7)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8
+  },
+  coverBtnGhostText: { color: '#fff', fontWeight: '800', fontSize: 12 },
+  avatarProgress: {
+    marginTop: 10
   },
   avatarActions: {
     flex: 1

@@ -10,6 +10,19 @@ export class MediaCompressionError extends Error {
   }
 }
 
+export class MediaUploadCancelledError extends Error {
+  constructor(message = 'Upload cancelled') {
+    super(message);
+    this.name = 'MediaUploadCancelledError';
+  }
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) {
+    throw new MediaUploadCancelledError();
+  }
+}
+
 function replaceExtension(fileName: string, extension: string) {
   return fileName.replace(/\.[^.]+$/, '') + extension;
 }
@@ -73,13 +86,39 @@ async function renderCompressedImage(file: File, maxDimension: number, mimeType:
   return new File([blob], replaceExtension(file.name, extension), { type: mimeType, lastModified: Date.now() });
 }
 
-export async function compressImageForUpload(file: File, maxBytes = MAX_MEDIA_UPLOAD_BYTES): Promise<File> {
+/** True when client-side compression will actually run (not a no-op). */
+export async function mediaNeedsCompression(file: File, maxBytes = MAX_MEDIA_UPLOAD_BYTES): Promise<boolean> {
+  if (file.type.startsWith('video/')) {
+    return file.size > maxBytes;
+  }
+
+  if (file.type.startsWith('image/')) {
+    if (file.size > maxBytes) return true;
+    try {
+      const image = await readFileAsImage(file);
+      return image.naturalWidth > MAX_IMAGE_DIMENSION || image.naturalHeight > MAX_IMAGE_DIMENSION;
+    } catch {
+      return true;
+    }
+  }
+
+  return file.size > maxBytes;
+}
+
+export async function compressImageForUpload(
+  file: File,
+  maxBytes = MAX_MEDIA_UPLOAD_BYTES,
+  signal?: AbortSignal
+): Promise<File> {
+  throwIfAborted(signal);
+
   if (!file.type.startsWith('image/')) {
     return file;
   }
 
   if (file.size <= maxBytes) {
     const image = await readFileAsImage(file);
+    throwIfAborted(signal);
     const fitsDimensions =
       image.naturalWidth <= MAX_IMAGE_DIMENSION && image.naturalHeight <= MAX_IMAGE_DIMENSION;
     if (fitsDimensions) {
@@ -95,6 +134,7 @@ export async function compressImageForUpload(file: File, maxBytes = MAX_MEDIA_UP
 
   for (const maxDimension of dimensions) {
     for (const quality of qualities) {
+      throwIfAborted(signal);
       const compressed = await renderCompressedImage(file, maxDimension, outputMimeType, quality);
       if (!smallest || compressed.size < smallest.size) {
         smallest = compressed;
@@ -113,21 +153,48 @@ export async function compressImageForUpload(file: File, maxBytes = MAX_MEDIA_UP
 }
 
 let ffmpegLoader: Promise<FFmpeg> | null = null;
+let activeFfmpeg: FFmpeg | null = null;
 
-async function getFfmpeg() {
+function resetFfmpeg() {
+  ffmpegLoader = null;
+  activeFfmpeg = null;
+}
+
+async function getFfmpeg(onLoadProgress?: (ratio: number) => void, signal?: AbortSignal) {
+  throwIfAborted(signal);
+
   if (!ffmpegLoader) {
     ffmpegLoader = (async () => {
       const ffmpeg = new FFmpeg();
       const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
-      await ffmpeg.load({
-        coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-        wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
-      });
+      onLoadProgress?.(0.02);
+      const [coreURL, wasmURL] = await Promise.all([
+        toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+        toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
+      ]);
+      throwIfAborted(signal);
+      onLoadProgress?.(0.05);
+      await ffmpeg.load({ coreURL, wasmURL });
+      throwIfAborted(signal);
+      onLoadProgress?.(0.08);
+      activeFfmpeg = ffmpeg;
       return ffmpeg;
-    })();
+    })().catch((error) => {
+      resetFfmpeg();
+      throw error;
+    });
   }
 
   return ffmpegLoader;
+}
+
+export function abortActiveMediaCompression() {
+  try {
+    activeFfmpeg?.terminate();
+  } catch {
+    // ignore
+  }
+  resetFfmpeg();
 }
 
 function getVideoExtension(file: File) {
@@ -141,11 +208,51 @@ function getVideoExtension(file: File) {
   return 'mp4';
 }
 
+type VideoEncodePass = { scale: number; crf: number };
+
+/**
+ * Pick a short encode plan from how oversized the file is.
+ * Most videos finish in a single ultrafast pass; a fallback exists only when needed.
+ */
+function pickVideoEncodePlan(fileSize: number, maxBytes: number): VideoEncodePass[] {
+  const ratio = fileSize / Math.max(1, maxBytes);
+
+  if (ratio <= 1.6) {
+    return [{ scale: Math.min(MAX_VIDEO_DIMENSION, 960), crf: 30 }];
+  }
+
+  if (ratio <= 2.8) {
+    return [
+      { scale: 720, crf: 32 },
+      { scale: 540, crf: 34 }
+    ];
+  }
+
+  return [
+    { scale: 540, crf: 34 },
+    { scale: 480, crf: 36 }
+  ];
+}
+
+function clamp01(value: number) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function mapPassProgress(passIndex: number, passCount: number, passRatio: number) {
+  const encodeStart = 0.1;
+  const encodeSpan = 0.9;
+  const slice = encodeSpan / Math.max(1, passCount);
+  return clamp01(encodeStart + passIndex * slice + clamp01(passRatio) * slice);
+}
+
 export async function compressVideoForUpload(
   file: File,
   maxBytes = MAX_MEDIA_UPLOAD_BYTES,
-  onProgress?: (ratio: number) => void
+  onProgress?: (ratio: number) => void,
+  signal?: AbortSignal
 ): Promise<File> {
+  throwIfAborted(signal);
+
   if (!file.type.startsWith('video/')) {
     return file;
   }
@@ -154,24 +261,40 @@ export async function compressVideoForUpload(
     return file;
   }
 
-  const ffmpeg = await getFfmpeg();
-  const inputName = `input.${getVideoExtension(file)}`;
-  const outputName = 'output.mp4';
+  const onAbort = () => {
+    abortActiveMediaCompression();
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
 
-  if (onProgress) {
+  let currentPassIndex = 0;
+  let passCount = 1;
+
+  try {
+    const ffmpeg = await getFfmpeg((ratio) => onProgress?.(clamp01(ratio)), signal);
+    throwIfAborted(signal);
+
+    const inputName = `input.${getVideoExtension(file)}`;
+    const outputName = 'output.mp4';
+    const plan = pickVideoEncodePlan(file.size, maxBytes);
+    passCount = plan.length;
+
     ffmpeg.on('progress', ({ progress }) => {
-      onProgress(Math.min(1, Math.max(0, progress)));
+      onProgress?.(mapPassProgress(currentPassIndex, passCount, progress));
     });
-  }
 
-  await ffmpeg.writeFile(inputName, await fetchFile(file));
+    onProgress?.(0.08);
+    await ffmpeg.writeFile(inputName, await fetchFile(file));
+    throwIfAborted(signal);
+    onProgress?.(0.1);
 
-  const scales = [MAX_VIDEO_DIMENSION, 960, 720, 540];
-  const crfs = [28, 32, 36, 40];
-  let smallest: File | null = null;
+    let smallest: File | null = null;
 
-  for (const scale of scales) {
-    for (const crf of crfs) {
+    for (let index = 0; index < plan.length; index += 1) {
+      throwIfAborted(signal);
+      currentPassIndex = index;
+      const { scale, crf } = plan[index];
+      onProgress?.(mapPassProgress(index, passCount, 0));
+
       await ffmpeg.exec([
         '-y',
         '-i',
@@ -180,22 +303,37 @@ export async function compressVideoForUpload(
         `scale='min(${scale},iw)':-2`,
         '-c:v',
         'libx264',
+        '-preset',
+        'ultrafast',
         '-crf',
         String(crf),
-        '-preset',
-        'veryfast',
+        '-pix_fmt',
+        'yuv420p',
         '-c:a',
         'aac',
         '-b:a',
-        '96k',
+        '64k',
+        '-ac',
+        '1',
         '-movflags',
         '+faststart',
+        '-threads',
+        '0',
         outputName
       ]);
 
+      throwIfAborted(signal);
+      onProgress?.(mapPassProgress(index, passCount, 1));
+
       const data = await ffmpeg.readFile(outputName);
-      const bytes = data instanceof Uint8Array ? Uint8Array.from(data) : new TextEncoder().encode(String(data));
-      const blob = new Blob([bytes], { type: 'video/mp4' });
+      const bytes =
+        data instanceof Uint8Array
+          ? data
+          : new TextEncoder().encode(String(data));
+      const copy = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+        ? bytes
+        : bytes.slice();
+      const blob = new Blob([copy], { type: 'video/mp4' });
       const compressed = new File([blob], replaceExtension(file.name, '.mp4'), {
         type: 'video/mp4',
         lastModified: Date.now()
@@ -206,33 +344,44 @@ export async function compressVideoForUpload(
       }
 
       if (compressed.size <= maxBytes) {
-        await ffmpeg.deleteFile(inputName);
-        await ffmpeg.deleteFile(outputName);
+        await ffmpeg.deleteFile(inputName).catch(() => undefined);
+        await ffmpeg.deleteFile(outputName).catch(() => undefined);
+        onProgress?.(1);
         return compressed;
       }
     }
+
+    await ffmpeg.deleteFile(inputName).catch(() => undefined);
+    await ffmpeg.deleteFile(outputName).catch(() => undefined);
+
+    if (smallest && smallest.size <= maxBytes) {
+      onProgress?.(1);
+      return smallest;
+    }
+
+    throw new MediaCompressionError('الفيديو كبير جداً حتى بعد الضغط. جرّب فيديو أقصر أو بدقة أقل.');
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === 'MediaUploadCancelledError')) {
+      throw new MediaUploadCancelledError();
+    }
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
-
-  await ffmpeg.deleteFile(inputName);
-  await ffmpeg.deleteFile(outputName);
-
-  if (smallest && smallest.size <= maxBytes) {
-    return smallest;
-  }
-
-  throw new MediaCompressionError('الفيديو كبير جداً حتى بعد الضغط. جرّب فيديو أقصر أو بدقة أقل.');
 }
 
 export async function prepareMediaForUpload(
   file: File,
-  options?: { onCompressProgress?: (ratio: number) => void }
+  options?: { onCompressProgress?: (ratio: number) => void; signal?: AbortSignal }
 ): Promise<File> {
+  throwIfAborted(options?.signal);
+
   if (file.type.startsWith('video/')) {
-    return compressVideoForUpload(file, MAX_MEDIA_UPLOAD_BYTES, options?.onCompressProgress);
+    return compressVideoForUpload(file, MAX_MEDIA_UPLOAD_BYTES, options?.onCompressProgress, options?.signal);
   }
 
   if (file.type.startsWith('image/')) {
-    return compressImageForUpload(file, MAX_MEDIA_UPLOAD_BYTES);
+    return compressImageForUpload(file, MAX_MEDIA_UPLOAD_BYTES, options?.signal);
   }
 
   if (file.size > MAX_MEDIA_UPLOAD_BYTES) {

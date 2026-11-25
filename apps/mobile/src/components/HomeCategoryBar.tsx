@@ -39,7 +39,13 @@ export function HomeCategoryBar({ onCategoryPress }: HomeCategoryBarProps) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
         {roots.map((category) => (
           <Pressable key={category.id} style={styles.item} onPress={() => onCategoryPress(category.id)}>
-            <CategoryIcon icon={category.icon} iconImageUrl={category.iconImageUrl} size={20} color={colors.ink} />
+            <CategoryIcon
+              icon={category.icon}
+              iconImageUrl={category.iconImageUrl}
+              size={category.iconImageUrl ? 28 : 20}
+              color={colors.ink}
+              frame={Boolean(category.iconImageUrl)}
+            />
             <AppText style={styles.label}>{getCategoryLabel(category, locale)}</AppText>
           </Pressable>
         ))}

@@ -14,7 +14,7 @@ server {
   listen 8088;
   server_name _;
 
-  client_max_body_size 20m;
+  client_max_body_size 30m;
   client_body_timeout 300s;
 
   location /api/ {

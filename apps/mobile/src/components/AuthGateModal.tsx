@@ -1,5 +1,6 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AnimatedModal } from './AnimatedModal';
 import { AppText } from './AppText';
 import { PrimaryButton } from './PrimaryButton';
 import { useI18n } from '../i18n';
@@ -13,38 +14,28 @@ type AuthGateModalProps = {
 };
 
 export function AuthGateModal({ visible, onClose, onLogin, onRegister }: AuthGateModalProps) {
-  const { t, isRtl } = useI18n();
+  const { t } = useI18n();
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <AppText style={[styles.title, isRtl ? styles.rtlText : styles.ltrText]}>{t.common.loginRequired}</AppText>
-          <AppText style={[styles.subtitle, isRtl ? styles.rtlText : styles.ltrText]}>{t.common.loginRequiredHint}</AppText>
-          <View style={styles.actions}>
-            <PrimaryButton label={t.common.login} onPress={onLogin} />
-            <PrimaryButton label={t.common.register} onPress={onRegister} variant="soft" />
-            <Pressable onPress={onClose}>
-              <AppText style={styles.cancel}>{t.common.cancel}</AppText>
-            </Pressable>
-          </View>
+    <AnimatedModal visible={visible} onRequestClose={onClose}>
+      <View style={styles.card}>
+        <AppText style={styles.title}>{t.common.loginRequired}</AppText>
+        <AppText style={styles.subtitle}>{t.common.loginRequiredHint}</AppText>
+        <View style={styles.actions}>
+          <PrimaryButton label={t.common.login} onPress={onLogin} />
+          <PrimaryButton label={t.common.register} onPress={onRegister} variant="soft" />
+          <Pressable onPress={onClose}>
+            <AppText style={styles.cancel}>{t.common.cancel}</AppText>
+          </Pressable>
         </View>
       </View>
-    </Modal>
+    </AnimatedModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24
-  },
   card: {
     width: '100%',
-    maxWidth: 420,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 24
@@ -59,12 +50,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     lineHeight: 22,
     marginBottom: 20
-  },
-  rtlText: {
-    textAlign: 'right'
-  },
-  ltrText: {
-    textAlign: 'left'
   },
   actions: {
     gap: 10

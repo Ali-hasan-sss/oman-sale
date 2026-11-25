@@ -2,9 +2,18 @@ import Redis from 'ioredis';
 
 import { env } from './env';
 
-export const redis = new Redis(env.REDIS_URL, {
-  maxRetriesPerRequest: null
-});
+/**
+ * BullMQ requires dedicated Redis connections for Queues/Workers.
+ * Sharing one ioredis client across Workers blocks BRPOP and leaves jobs stuck in "waiting".
+ */
+export function createRedisConnection() {
+  return new Redis(env.REDIS_URL, {
+    maxRetriesPerRequest: null
+  });
+}
 
-export const socketPubClient = new Redis(env.REDIS_URL);
+/** Shared non-blocking client for lightweight Redis helpers (not for BullMQ workers). */
+export const redis = createRedisConnection();
+
+export const socketPubClient = createRedisConnection();
 export const socketSubClient = socketPubClient.duplicate();

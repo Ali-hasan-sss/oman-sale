@@ -17,6 +17,9 @@ export type ChatThreadBarState = {
   peerName: string;
   peerAvatar?: string | null;
   peerPhone?: string | null;
+  peerKind?: 'user' | 'store';
+  storeSlug?: string | null;
+  sellerId?: string | null;
   isLoading: boolean;
 };
 

@@ -415,7 +415,7 @@
     "heroEmpty": "No slides yet. Add one to show on the homepage.",
     "heroImageUrl": "Background image URL",
     "heroImageUploadTitle": "Click to upload slide image",
-    "heroImageUploadHint": "JPG, PNG, or WebP — auto-compressed (10MB max)",
+    "heroImageUploadHint": "JPG, PNG, or WebP — auto-compressed (25MB max)",
     "heroImageUploading": "Uploading image...",
     "heroImageCompressing": "Compressing image...",
     "heroImageUploadError": "Could not upload slide image.",
@@ -484,7 +484,7 @@
     "tourismSaveError": "Could not save tourism landmark.",
     "tourismDeleteConfirm": "Delete this tourism landmark?",
     "tourismImageUploadTitle": "Click to upload landmark image",
-    "tourismImageUploadHint": "JPG, PNG, or WebP — auto-compressed (10MB max)",
+    "tourismImageUploadHint": "JPG, PNG, or WebP — auto-compressed (25MB max)",
     "tourismImageUploading": "Uploading image...",
     "tourismImageCompressing": "Compressing image...",
     "tourismImageUploadError": "Could not upload landmark image.",
@@ -597,7 +597,7 @@
     "emojiIconHint": "Pick an icon from the grid or paste an emoji/sticker instead.",
     "categoryIconImage": "Category image",
     "categoryIconImageUploadTitle": "Click to upload category image",
-    "categoryIconImageUploadHint": "JPG, PNG, or WebP — auto-compressed (10MB max)",
+    "categoryIconImageUploadHint": "JPG, PNG, or WebP — auto-compressed (25MB max)",
     "categoryIconImageUploading": "Uploading image...",
     "categoryIconImageCompressing": "Compressing image...",
     "categoryIconImageUploadError": "Could not upload category image.",
@@ -1010,6 +1010,19 @@
     "noListings": "This store has no active listings yet.",
     "loadMore": "Load more"
   },
+  "sellerPublic": {
+    "loading": "Loading profile...",
+    "notFound": "Seller profile not found or unavailable.",
+    "backHome": "Back to home",
+    "sellerProfile": "Seller profile",
+    "sellerListings": "Seller listings",
+    "listings": "listings",
+    "results": "listings",
+    "memberSince": "Member since",
+    "noListings": "This seller has no active listings yet.",
+    "loadMore": "Load more"
+  },
+
   "articles": {
     "sectionLabel": "News",
     "sectionTitle": "Latest articles",

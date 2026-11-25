@@ -3,11 +3,12 @@
 import { Camera, Eye, Megaphone, Store, Upload, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ConfirmationDialog } from '@/components/confirmation-dialog';
 import { SiteFooter } from '@/components/home/site-footer';
 import { ListingMediaCover } from '@/components/listings/listing-media-cover';
+import { UploadProgress } from '@/components/media/upload-progress';
 import { SiteHeaderSearch, UserSiteHeader } from '@/components/navigation/user-site-header';
 import { MyStorePageSkeleton } from '@/components/stores/my-store-page-skeleton';
 import { StorePlanPickerModal, type StorePlanPickerPlan } from '@/components/stores/store-plan-picker-modal';
@@ -20,7 +21,11 @@ import { resolveApiErrorMessage } from '@/lib/api-errors';
 import { consumeStorePaymentReturn, freshFetchHeaders, freshFetchParams } from '@/lib/payment-return';
 import { storePendingThawaniSession } from '@/lib/thawani-session';
 import { registerMediaPreviewUrl, resolveMediaUrl } from '@/lib/media-url';
-import { uploadMediaFile } from '@/lib/media-upload';
+import {
+  MediaUploadCancelledError,
+  abortActiveMediaCompression,
+  uploadMediaFile
+} from '@/lib/media-upload';
 import { useI18n } from '@/lib/i18n';
 import { getUserAccessToken, getStoredUser } from '@/lib/user-auth';
 import { syncCurrentUser } from '@/lib/sync-current-user';
@@ -29,7 +34,6 @@ import { filterPlansForUpgrade } from '@/lib/store-plan-upgrade';
 import { getBillingPeriodLabel, type StoreBillingPeriod } from '@/lib/store-billing-period';
 import {
   canRenewActiveSubscriptionWithinWindow,
-  getEffectiveSubscriptionMaxListings,
   getListingsUsageColor,
   getSubscriptionPlanListingAllowance,
   getSubscriptionTimeUsage,
@@ -72,6 +76,7 @@ type OwnerStore = {
   isActive: boolean;
   accessStatus: 'ACTIVE' | 'TRIAL' | 'TRIAL_EXPIRED' | 'SUBSCRIPTION_EXPIRED' | 'DISABLED';
   requiresPayment: boolean;
+  listingsConsumed?: number;
   subscriptions: StoreSubscription[];
   rootCategory?: { id?: string; nameAr?: string; nameEn?: string };
 };
@@ -100,6 +105,11 @@ const labels = {
     changeCover: 'تغيير الغلاف',
     removeLogo: 'إزالة الشعار',
     removeCover: 'إزالة الغلاف',
+    compressing: 'جاري ضغط الصورة...',
+    uploading: 'جاري الرفع...',
+    processing: 'جاري المعالجة...',
+    cancelUpload: 'إلغاء الرفع',
+    uploaded: 'تم الرفع',
     bioAr: 'نبذة (عربي)',
     bioEn: 'نبذة (إنجليزي)',
     save: 'حفظ التغييرات',
@@ -186,8 +196,10 @@ const labels = {
     upgradeConfirmDescription:
       'سيتم إنهاء الاشتراك الحالي وتفعيل الخطة الجديدة. لن تُحذف إعلاناتك السابقة، لكن مستوى التمييز المعروض سيتبع خطة الاشتراك الجديدة فقط.',
     upgradeConfirm: 'تأكيد الترقية',
-    listingLimitReached: 'وصلت إلى حد العروض في خطتك الحالية. العروض المنشورة ستبقى ظاهرة، لكن لا يمكن إضافة عروض جديدة إلا بعد حذف بعضها أو ترقية الخطة.',
-    listingsBaselineHint: 'عروض سابقة',
+    listingLimitReached:
+      'وصلت إلى حد العروض في خطتك الحالية. العروض المنشورة ستبقى ظاهرة، لكن لا يمكن إضافة عروض جديدة إلا بعد ترقية الخطة أو بدء فترة اشتراك جديدة. حذف العروض لا يحرر الحصة.',
+    listingsBaselineHint: 'عروض سابقة ظاهرة',
+    listingsSlotsStickyHint: 'حذف العرض لا يحرر حصة الخطة خلال فترة الاشتراك الحالية.',
     listingsPlanAllowanceHint: 'عروض جديدة في الخطة',
     listingsTotalHint: 'الإجمالي المسموح',
     storeCreateSuccess: 'تم إنشاء المتجر وتفعيل الاشتراك بنجاح.',
@@ -206,6 +218,11 @@ const labels = {
     changeCover: 'Change cover',
     removeLogo: 'Remove logo',
     removeCover: 'Remove cover',
+    compressing: 'Compressing image...',
+    uploading: 'Uploading...',
+    processing: 'Processing...',
+    cancelUpload: 'Cancel upload',
+    uploaded: 'Uploaded',
     bioAr: 'Bio (Arabic)',
     bioEn: 'Bio (English)',
     save: 'Save changes',
@@ -293,8 +310,9 @@ const labels = {
       'Your current subscription will end and the new plan will be activated. Your existing listings will stay published, but their promotion level will follow the new subscription plan only.',
     upgradeConfirm: 'Confirm upgrade',
     listingLimitReached:
-      'You have reached your plan listing limit. Published listings stay visible, but you cannot add new ones until you remove some or upgrade your plan.',
-    listingsBaselineHint: 'Previous listings',
+      'You have reached your plan listing limit. Published listings stay visible, but you cannot add new ones until you upgrade or start a new subscription period. Deleting listings does not free slots.',
+    listingsBaselineHint: 'Previous listings still visible',
+    listingsSlotsStickyHint: 'Deleting a listing does not free a plan slot during the current subscription period.',
     listingsPlanAllowanceHint: 'New listings in plan',
     listingsTotalHint: 'Total allowed',
     storeCreateSuccess: 'Your store was created and the subscription is active.',
@@ -303,7 +321,7 @@ const labels = {
   }
 } as const;
 
-const fallbackImage = '/icon.png';
+const fallbackImage = '/logo.png';
 
 export function MyStorePage() {
   const router = useRouter();
@@ -313,6 +331,11 @@ export function MyStorePage() {
   const [listings, setListings] = useState<StoreListing[]>([]);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
+  const [mediaTarget, setMediaTarget] = useState<'logo' | 'cover' | null>(null);
+  const [mediaStage, setMediaStage] = useState<'idle' | 'compressing' | 'uploading' | 'processing' | 'success'>('idle');
+  const [mediaProgress, setMediaProgress] = useState(0);
+  const mediaSuccessTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mediaAbortRef = useRef<AbortController | null>(null);
   const [bioAr, setBioAr] = useState('');
   const [bioEn, setBioEn] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -357,26 +380,16 @@ export function MyStorePage() {
     });
   }, [activeSubscription]);
 
-  const effectiveMaxListings = useMemo(() => {
-    if (!activeSubscription) return 0;
-    return getEffectiveSubscriptionMaxListings({
-      isTrial: activeSubscription.isTrial,
-      maxListings: activeSubscription.maxListings,
-      baselineListings: activeSubscription.baselineListings,
-      trialMaxListings: activeSubscription.plan?.trialMaxListings
-    });
-  }, [activeSubscription]);
-
-  const listingsUsedCount = listings.length;
+  const listingsUsedCount = store?.listingsConsumed ?? 0;
   const carriedOverListings = activeSubscription?.baselineListings ?? 0;
   const canAddListing = Boolean(
     activeSubscription &&
       store?.accessStatus !== 'SUBSCRIPTION_EXPIRED' &&
       store?.accessStatus !== 'TRIAL_EXPIRED' &&
       store?.accessStatus !== 'DISABLED' &&
-      listingsUsedCount < effectiveMaxListings
+      listingsUsedCount < planListingAllowance
   );
-  const isAtListingPlanLimit = Boolean(activeSubscription && listingsUsedCount >= effectiveMaxListings);
+  const isAtListingPlanLimit = Boolean(activeSubscription && listingsUsedCount >= planListingAllowance);
 
   const subscriptionTimeUsage = useMemo(() => {
     if (!activeSubscription) return null;
@@ -537,18 +550,54 @@ export function MyStorePage() {
     loadPlans(store.rootCategory.id);
   }, [upgradeModalOpen, store?.rootCategory?.id]);
 
+  const isMediaBusy = mediaStage === 'compressing' || mediaStage === 'uploading' || mediaStage === 'processing';
+
+  const cancelMediaUpload = () => {
+    abortActiveMediaCompression();
+    mediaAbortRef.current?.abort();
+    mediaAbortRef.current = null;
+    setMediaTarget(null);
+    setMediaStage('idle');
+    setMediaProgress(0);
+  };
+
   const uploadImage = async (event: ChangeEvent<HTMLInputElement>, target: 'logo' | 'cover') => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
+    if (!file || isMediaBusy) return;
+
+    setError('');
+    if (mediaSuccessTimer.current) clearTimeout(mediaSuccessTimer.current);
+    setMediaTarget(target);
+    setMediaProgress(0);
+    const controller = new AbortController();
+    mediaAbortRef.current = controller;
 
     try {
-      const result = await uploadMediaFile(file, 'stores');
+      const result = await uploadMediaFile(file, 'stores', {
+        signal: controller.signal,
+        onStageChange: setMediaStage,
+        onProgress: setMediaProgress
+      });
       registerMediaPreviewUrl(result.key, result.url);
       if (target === 'logo') setLogoUrl(result.key);
       else setCoverUrl(result.key);
-    } catch {
-      setError(text.saveError);
+      setMediaStage('success');
+      setMediaProgress(1);
+      mediaSuccessTimer.current = setTimeout(() => {
+        setMediaTarget(null);
+        setMediaStage('idle');
+        setMediaProgress(0);
+      }, 1600);
+    } catch (caught) {
+      setMediaTarget(null);
+      setMediaStage('idle');
+      setMediaProgress(0);
+      if (!(caught instanceof MediaUploadCancelledError)) {
+        setError(text.saveError);
+      }
+    } finally {
+      mediaAbortRef.current = null;
     }
   };
 
@@ -652,7 +701,7 @@ export function MyStorePage() {
       </UserSiteHeader>
 
       <main className="site-container site-page-main site-page-main--wide min-w-0">
-        <section className="mb-8 overflow-hidden rounded-3xl bg-gradient-to-br from-green-700 to-slate-900 p-8 text-white shadow-lg">
+        <section className="mb-8 overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 to-ink-950 p-8 text-white shadow-lg">
           <div className="flex items-center gap-4">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white/15">
               <Store size={32} />
@@ -679,13 +728,28 @@ export function MyStorePage() {
               <div className="overflow-hidden rounded-3xl bg-white shadow-sm">
                 <div className="relative h-48 bg-slate-100">
                   <img src={coverUrl ? resolveMediaUrl(coverUrl) : fallbackImage} alt={storeName} className={`h-full w-full ${coverUrl ? 'object-cover' : 'object-contain p-8'}`} />
-                  <label className="absolute bottom-4 end-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white/95 px-4 py-2 text-sm font-bold shadow">
+                  <label
+                    className={`absolute bottom-4 end-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white/95 px-4 py-2 text-sm font-bold shadow ${
+                      isMediaBusy ? 'pointer-events-none opacity-70' : ''
+                    }`}
+                  >
                     <Upload size={16} />
                     {text.changeCover}
-                    <input type="file" accept="image/*" onChange={(event) => uploadImage(event, 'cover')} className="hidden" />
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(event) => void uploadImage(event, 'cover')}
+                      className="hidden"
+                      disabled={isMediaBusy}
+                    />
                   </label>
                   {coverUrl ? (
-                    <button type="button" onClick={() => setCoverUrl(null)} className="absolute top-4 start-4 rounded-xl bg-white/95 px-4 py-2 text-sm font-bold shadow">
+                    <button
+                      type="button"
+                      onClick={() => setCoverUrl(null)}
+                      disabled={isMediaBusy}
+                      className="absolute top-4 start-4 rounded-xl bg-white/95 px-4 py-2 text-sm font-bold shadow disabled:opacity-60"
+                    >
                       {text.removeCover}
                     </button>
                   ) : null}
@@ -696,19 +760,48 @@ export function MyStorePage() {
                       <img src={logoUrl ? resolveMediaUrl(logoUrl) : fallbackImage} alt={storeName} className={`h-full w-full ${logoUrl ? 'object-cover' : 'object-contain p-3'}`} />
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white">
+                      <label
+                        className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-sm font-bold text-white ${
+                          isMediaBusy ? 'pointer-events-none opacity-70' : ''
+                        }`}
+                      >
                         <Camera size={16} />
                         {text.changeLogo}
-                        <input type="file" accept="image/*" onChange={(event) => uploadImage(event, 'logo')} className="hidden" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(event) => void uploadImage(event, 'logo')}
+                          className="hidden"
+                          disabled={isMediaBusy}
+                        />
                       </label>
                       {logoUrl ? (
-                        <button type="button" onClick={() => setLogoUrl(null)} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setLogoUrl(null)}
+                          disabled={isMediaBusy}
+                          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold disabled:opacity-60"
+                        >
                           <X size={16} />
                           {text.removeLogo}
                         </button>
                       ) : null}
                     </div>
                   </div>
+                  {mediaTarget && mediaStage !== 'idle' ? (
+                    <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+                      <UploadProgress
+                        stage={mediaStage}
+                        ratio={mediaProgress}
+                        compressingLabel={text.compressing}
+                        uploadingLabel={text.uploading}
+                        processingLabel={text.processing}
+                        cancelLabel={text.cancelUpload}
+                        uploadedLabel={text.uploaded}
+                        onCancel={isMediaBusy ? cancelMediaUpload : undefined}
+                      />
+                    </div>
+                  ) : null}
 
                   <h2 className="mb-2 text-2xl font-black">{storeName}</h2>
                   <p className="mb-6 text-sm text-slate-500">
@@ -839,21 +932,23 @@ export function MyStorePage() {
 
                     {carriedOverListings > 0 ? (
                       <p className="rounded-xl bg-slate-50 px-3 py-2 text-slate-700">
-                        {text.listingsBaselineHint}: {carriedOverListings} + {text.listingsPlanAllowanceHint}:{' '}
-                        {planListingAllowance} = {text.listingsTotalHint}: {effectiveMaxListings}
+                        {text.listingsBaselineHint}: {carriedOverListings} • {text.listingsPlanAllowanceHint}:{' '}
+                        {planListingAllowance}
                       </p>
                     ) : null}
+
+                    <p className="rounded-xl bg-slate-50 px-3 py-2 text-slate-700">{text.listingsSlotsStickyHint}</p>
 
                     <div className="grid grid-cols-2 gap-3">
                       <SubscriptionRingGauge
                         title={text.listingsUsage}
                         used={listingsUsedCount}
-                        total={effectiveMaxListings}
+                        total={planListingAllowance}
                         usedLabel={text.listingsConsumed}
                         remainingLabel={text.listingsRemaining}
-                        centerValue={`${Math.max(effectiveMaxListings - listingsUsedCount, 0)}`}
+                        centerValue={`${Math.max(planListingAllowance - listingsUsedCount, 0)}`}
                         centerSub={text.listingsRemaining}
-                        accentColor={getListingsUsageColor(listingsUsedCount, effectiveMaxListings)}
+                        accentColor={getListingsUsageColor(listingsUsedCount, planListingAllowance)}
                       />
                       {subscriptionTimeUsage ? (
                         <SubscriptionRingGauge

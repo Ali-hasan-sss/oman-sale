@@ -41,7 +41,7 @@ type FavoriteListing = {
   trustBadgeApproved?: boolean;
 };
 
-const fallbackImage = 'https://images.unsplash.com/photo-1521791136064-7986c2920216?w=600&h=400&fit=crop';
+const fallbackImage = '/logo.png';
 
 const labels = {
   ar: {
@@ -147,7 +147,7 @@ export function FavoritesPage() {
                     className="group overflow-hidden rounded-xl bg-white shadow-sm transition hover:shadow-lg"
                   >
                     <div className="relative h-48">
-                      <img src={resolveMediaUrl(article.coverImageUrl)} alt={title} className="h-full w-full object-cover transition group-hover:scale-105" />
+                      <img src={resolveMediaUrl(article.coverImageUrl)} alt={title} loading="lazy" decoding="async" className="h-full w-full object-cover transition group-hover:scale-105" />
                       <div className="absolute end-3 top-3">
                         <ArticleSaveButton
                           articleId={article.id}
@@ -199,10 +199,10 @@ function FavoriteCard({ listing, onRemoved, text }: { listing: FavoriteListing; 
           onChange={(favorited) => {
             if (!favorited) onRemoved();
           }}
-          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 transition hover:scale-110 hover:bg-white"
+          className="absolute end-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 transition hover:scale-110 hover:bg-white"
         />
-        {listing.promotion ? <span className="absolute left-3 top-3 rounded-md bg-green-500 px-3 py-1 text-xs font-bold text-white">{badgeLabel}</span> : null}
-        {category ? <span className="absolute bottom-3 right-3 rounded-md bg-black/60 px-3 py-1 text-xs text-white">{category}</span> : null}
+        {listing.promotion ? <span className="absolute start-3 top-3 rounded-md bg-green-500 px-3 py-1 text-xs font-bold text-white">{badgeLabel}</span> : null}
+        {category ? <span className="absolute bottom-3 end-3 rounded-md bg-black/60 px-3 py-1 text-xs text-white">{category}</span> : null}
       </div>
       <div className="p-4">
         <ListingTitleWithVerified
@@ -213,9 +213,9 @@ function FavoriteCard({ listing, onRemoved, text }: { listing: FavoriteListing; 
           className="mb-2"
         />
         <p className="mb-3 text-xl font-bold text-green-600">{formatPrice(listing.price, listing.currency, locale)}</p>
-        <div className="flex items-center gap-1 text-sm text-gray-500">
-          <MapPin size={16} className="text-gray-400" />
-          <span>{getListingLocationLabel(listing.city, listing.wilayah, listing.area, locale) || '-'}</span>
+        <div className="flex min-w-0 items-center gap-1 text-sm text-gray-500">
+          <MapPin size={16} className="shrink-0 text-gray-400" />
+          <span className="truncate">{getListingLocationLabel(listing.city, listing.wilayah, listing.area, locale) || '-'}</span>
         </div>
       </div>
     </Link>

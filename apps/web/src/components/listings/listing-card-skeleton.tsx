@@ -22,8 +22,8 @@ export function ListingGridSkeleton() {
   return (
     <div className="overflow-hidden rounded-xl bg-white shadow-sm">
       <div className="relative h-56 animate-pulse bg-slate-200">
-        <div className="absolute right-3 top-3 h-9 w-9 rounded-full bg-white/80" />
-        <div className="absolute left-3 top-3 h-6 w-20 rounded-md bg-white/80" />
+        <div className="absolute end-3 top-3 h-9 w-9 rounded-full bg-white/80" />
+        <div className="absolute start-3 top-3 h-6 w-20 rounded-md bg-white/80" />
       </div>
       <div className="space-y-3 p-4">
         <div className="h-4 w-4/5 animate-pulse rounded-full bg-slate-200" />

@@ -73,7 +73,7 @@ type TourismDestination = {
   imageUrl: string;
 };
 
-const fallbackImage = '/icon.png';
+const fallbackImage = '/logo.png';
 
 export function GlobalSearchPage() {
   const { dir, locale, localizedPath, m } = useI18n();
@@ -282,7 +282,7 @@ export function GlobalSearchPage() {
                         href={localizedPath(`/news/${article.slug}`)}
                         className="overflow-hidden rounded-xl bg-white shadow-sm transition hover:shadow-md"
                       >
-                        <img src={resolveMediaUrl(article.coverImageUrl)} alt={title} className="h-44 w-full object-cover" />
+                        <img src={resolveMediaUrl(article.coverImageUrl)} alt={title} loading="lazy" decoding="async" className="h-44 w-full object-cover" />
                         <div className="p-4">
                           <h3 className="line-clamp-2 font-bold text-gray-900">{title}</h3>
                         </div>

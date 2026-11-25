@@ -58,7 +58,7 @@ type ListingsResponse = {
   limit: number;
 };
 
-const fallbackImage = '/icon.png';
+const fallbackImage = '/logo.png';
 
 export function StorePublicPage({ slug }: { slug: string }) {
   const { dir, locale, localizedPath, m } = useI18n();
@@ -149,7 +149,7 @@ export function StorePublicPage({ slug }: { slug: string }) {
                 className="block h-full w-full cursor-zoom-in"
                 aria-label={storeName}
               >
-                <img src={store.coverUrl} alt={storeName} className="h-full w-full object-cover" />
+                <img src={store.coverUrl} alt={storeName} loading="eager" decoding="async" className="h-full w-full object-cover" />
               </button>
             ) : (
               <img src={fallbackImage} alt={storeName} className="h-full w-full object-contain p-12" />
@@ -169,7 +169,7 @@ export function StorePublicPage({ slug }: { slug: string }) {
                         className="relative -mt-16 h-24 w-24 shrink-0 cursor-zoom-in self-start rounded-2xl border-4 border-white/80 bg-white/70 shadow-lg backdrop-blur-sm md:-mt-20 md:h-28 md:w-28"
                         aria-label={storeName}
                       >
-                        <img src={store.logoUrl} alt={storeName} className="h-full w-full rounded-[0.65rem] object-cover" />
+                        <img src={store.logoUrl} alt={storeName} loading="lazy" decoding="async" className="h-full w-full rounded-[0.65rem] object-cover" />
                         {store.trustBadgeApproved ? (
                           <VerifiedBadge
                             size="md"

@@ -30,9 +30,54 @@ export class CategoriesRepository {
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
     });
 
+    const adCounts = await prisma.ad.groupBy({
+      by: ['categoryId'],
+      where: {
+        deletedAt: null,
+        isActive: true,
+        isSold: false,
+        status: 'ACTIVE',
+        isApproved: true,
+        categoryId: { not: null },
+        OR: [{ storeId: null }, { store: { is: { deletedAt: null, isActive: true } } }]
+      },
+      _count: { _all: true }
+    });
+
+    const directAdCount = new Map<string, number>();
+    for (const row of adCounts) {
+      if (!row.categoryId) continue;
+      directAdCount.set(row.categoryId, row._count._all);
+    }
+
+    const childrenByParent = new Map<string, string[]>();
+    for (const category of categories) {
+      if (!category.parentId) continue;
+      const siblings = childrenByParent.get(category.parentId) ?? [];
+      siblings.push(category.id);
+      childrenByParent.set(category.parentId, siblings);
+    }
+
+    const subtreeAdCountCache = new Map<string, number>();
+    const getSubtreeAdCount = (categoryId: string): number => {
+      const cached = subtreeAdCountCache.get(categoryId);
+      if (cached !== undefined) return cached;
+
+      let total = directAdCount.get(categoryId) ?? 0;
+      for (const childId of childrenByParent.get(categoryId) ?? []) {
+        total += getSubtreeAdCount(childId);
+      }
+      subtreeAdCountCache.set(categoryId, total);
+      return total;
+    };
+
     return categories.map((category) => ({
       ...category,
-      name: (query.locale === 'en' ? category.nameEn : category.nameAr) || category.name
+      name: (query.locale === 'en' ? category.nameEn : category.nameAr) || category.name,
+      _count: {
+        ...category._count,
+        ads: getSubtreeAdCount(category.id)
+      }
     }));
   }
 

@@ -3,26 +3,39 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native
 
 import { useI18n } from '../i18n';
 import { insetEnd, rowDirection } from '../lib/layout-direction';
+import { resolveDeviceMediaUrl } from '../lib/media-url';
 import { colors, shadow } from '../theme';
 
 /** Matches `assets/nav-logo.png` (84×104 @1x). */
-const NAV_LOGO_WIDTH = 48;
-const NAV_LOGO_HEIGHT = 60;
+export const NAV_LOGO_WIDTH = 48;
+export const NAV_LOGO_HEIGHT = 60;
+const ACTION_ICON_SIZE = 20;
+const AVATAR_SIZE = 30;
 
 type AppHeaderProps = {
   onMenuPress: () => void;
   onSearchPress: () => void;
   onNotificationsPress: () => void;
+  onAccountPress: () => void;
   notificationUnreadCount?: number;
+  userAvatar?: string | null;
+  userName?: string | null;
+  isAuthenticated?: boolean;
 };
 
 export function AppHeader({
   onMenuPress,
   onSearchPress,
   onNotificationsPress,
-  notificationUnreadCount = 0
+  onAccountPress,
+  notificationUnreadCount = 0,
+  userAvatar,
+  userName,
+  isAuthenticated = false
 }: AppHeaderProps) {
-  const { isRtl } = useI18n();
+  const { isRtl, t } = useI18n();
+  const avatarUri = userAvatar ? resolveDeviceMediaUrl(userAvatar) || userAvatar : null;
+  const initial = userName?.trim().slice(0, 1).toUpperCase();
 
   return (
     <View style={[styles.header, rowDirection(isRtl)]}>
@@ -36,19 +49,58 @@ export function AppHeader({
       </View>
       <View style={styles.headerSpacer} />
       <View style={[styles.headerActions, rowDirection(isRtl)]}>
-        <Pressable style={styles.iconButton} onPress={onSearchPress} accessibilityRole="button">
-          <Ionicons name="search" size={22} color={colors.ink} />
+        <Pressable
+          style={styles.iconHit}
+          onPress={onSearchPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t.common.search}
+        >
+          <Ionicons name="search" size={ACTION_ICON_SIZE} color={colors.ink} />
         </Pressable>
-        <Pressable style={styles.iconButton} onPress={onNotificationsPress} accessibilityRole="button">
-          <Ionicons name="notifications-outline" size={22} color={colors.ink} />
+        <Pressable
+          style={styles.iconHit}
+          onPress={onNotificationsPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t.common.notifications}
+        >
+          <Ionicons name="notifications-outline" size={ACTION_ICON_SIZE} color={colors.ink} />
           {notificationUnreadCount > 0 ? (
-            <View style={[styles.badge, insetEnd(isRtl, 4)]}>
+            <View style={[styles.badge, insetEnd(isRtl, -2)]}>
               <Text style={styles.badgeText}>{notificationUnreadCount > 9 ? '9+' : notificationUnreadCount}</Text>
             </View>
           ) : null}
         </Pressable>
-        <Pressable style={styles.iconButton} onPress={onMenuPress} accessibilityRole="button">
-          <Ionicons name="menu" size={24} color={colors.ink} />
+        <Pressable
+          style={styles.accountHit}
+          onPress={onAccountPress}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={isAuthenticated ? t.common.profile : t.common.login}
+        >
+          {isAuthenticated ? (
+            <View style={styles.avatar}>
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
+              ) : initial ? (
+                <Text style={styles.avatarInitial}>{initial}</Text>
+              ) : (
+                <Ionicons name="person" size={16} color={colors.brand} />
+              )}
+            </View>
+          ) : (
+            <Ionicons name="person-circle-outline" size={26} color={colors.ink} />
+          )}
+        </Pressable>
+        <Pressable
+          style={styles.iconHit}
+          onPress={onMenuPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Menu"
+        >
+          <Ionicons name="menu" size={22} color={colors.ink} />
         </Pressable>
       </View>
     </View>
@@ -72,7 +124,7 @@ const styles = StyleSheet.create({
   },
   headerActions: {
     alignItems: 'center',
-    gap: 8
+    gap: 10
   },
   brand: {
     alignItems: 'center',
@@ -85,28 +137,52 @@ const styles = StyleSheet.create({
     width: NAV_LOGO_WIDTH,
     height: NAV_LOGO_HEIGHT
   },
-  iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+  iconHit: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  accountHit: {
+    width: AVATAR_SIZE + 4,
+    height: AVATAR_SIZE + 4,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatar: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
+    backgroundColor: colors.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.background
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.line
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%'
+  },
+  avatarInitial: {
+    color: colors.brandDark,
+    fontSize: 13,
+    fontWeight: '800'
   },
   badge: {
     position: 'absolute',
-    top: 4,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
+    top: 0,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 8,
     backgroundColor: '#dc2626',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 4
+    paddingHorizontal: 3
   },
   badgeText: {
     color: '#fff',
-    fontSize: 10,
+    fontSize: 9,
     fontWeight: '800'
   }
 });

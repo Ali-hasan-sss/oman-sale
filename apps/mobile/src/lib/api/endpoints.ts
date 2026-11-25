@@ -26,7 +26,11 @@ export const API_ENDPOINTS = {
     changePassword: '/users/me/password',
     requestEmailChange: '/users/me/email-change',
     verifyEmailChange: '/users/me/email-change/verify',
-    deleteMe: '/users/me'
+    requestPhoneVerification: '/users/me/phone-verification',
+    verifyPhone: '/users/me/phone-verification/verify',
+    deleteMe: '/users/me',
+    publicById: (id: string) => `/users/public/${id}`,
+    publicAds: (id: string) => `/users/public/${id}/ads`
   },
   ads: {
     root: '/ads',

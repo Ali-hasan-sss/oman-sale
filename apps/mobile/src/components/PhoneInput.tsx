@@ -4,7 +4,6 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  TextInput,
   View
 } from 'react-native';
 
@@ -18,6 +17,7 @@ import {
 } from '../lib/phone/phone-utils';
 import type { Locale } from '../types';
 import { AppText } from './AppText';
+import { AppTextInput } from './AppTextInput';
 import { colors, radius } from '../theme';
 
 type PhoneInputProps = {
@@ -86,21 +86,25 @@ export function PhoneInput({ value, onChange, locale, disabled, searchPlaceholde
 
   return (
     <View style={styles.root}>
-      <View style={styles.inputRow}>
+      {/* Always LTR shell so dial code stays on the physical left of the number. */}
+      <View style={[styles.fieldShell, disabled && styles.disabled]}>
         <Pressable
-          style={[styles.countryButton, disabled && styles.disabled]}
+          style={styles.countryButton}
           onPress={() => setOpen(true)}
           disabled={disabled}
+          accessibilityRole="button"
         >
           <AppText style={styles.countryButtonText}>+{selectedCountry.dialCode}</AppText>
           <AppText style={styles.chevron}>▾</AppText>
         </Pressable>
-        <TextInput
+        <View style={styles.divider} />
+        <AppTextInput
           value={nationalNumber}
           onChangeText={handleNationalChange}
           keyboardType="phone-pad"
           placeholder="91234567"
           editable={!disabled}
+          direction="ltr"
           style={styles.numberInput}
         />
       </View>
@@ -113,10 +117,11 @@ export function PhoneInput({ value, onChange, locale, disabled, searchPlaceholde
               <AppText style={styles.close}>{locale === 'ar' ? 'إغلاق' : 'Close'}</AppText>
             </Pressable>
           </View>
-          <TextInput
+          <AppTextInput
             value={search}
             onChangeText={setSearch}
             placeholder={searchPlaceholder ?? 'Search country...'}
+            direction={locale === 'ar' ? 'rtl' : 'ltr'}
             style={styles.searchInput}
             autoFocus
           />
@@ -136,41 +141,50 @@ const styles = StyleSheet.create({
   root: {
     marginBottom: 12
   },
-  inputRow: {
+  fieldShell: {
     flexDirection: 'row',
-    gap: 8
+    alignItems: 'center',
+    direction: 'ltr',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    minHeight: 52
   },
   countryButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 14,
-    minWidth: 96
+    minWidth: 88
   },
   countryButtonText: {
     fontWeight: '800',
     color: colors.ink,
-    fontSize: 15
+    fontSize: 15,
+    writingDirection: 'ltr'
   },
   chevron: {
     color: colors.muted,
     fontSize: 12
   },
+  divider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: 'stretch',
+    backgroundColor: colors.line,
+    marginVertical: 10
+  },
   numberInput: {
     flex: 1,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    paddingHorizontal: 14,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    paddingHorizontal: 12,
     paddingVertical: 14,
     fontSize: 15,
-    color: colors.ink
+    color: colors.ink,
+    minWidth: 0
   },
   disabled: {
     opacity: 0.7

@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 
 import { AppText } from '../components/AppText';
@@ -7,7 +7,9 @@ import { ListingCard } from '../components/ListingCard';
 import { ListingListSkeleton } from '../components/skeleton';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
+import { removeFavoriteRequest } from '../services/listings.service';
 import { useAuthStore, useListingsStore } from '../stores';
+import type { Listing } from '../types';
 import { colors } from '../theme';
 
 type FavoritesScreenProps = {
@@ -17,7 +19,7 @@ type FavoritesScreenProps = {
 
 export function FavoritesScreen({ onListingPress, onStorePress }: FavoritesScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const accessToken = useAuthStore((state) => state.accessToken);
   const favorites = useListingsStore((state) => state.favorites);
   const isLoading = useListingsStore((state) => state.isLoadingFavorites);
@@ -25,6 +27,9 @@ export function FavoritesScreen({ onListingPress, onStorePress }: FavoritesScree
   const hasLoadedFavorites = useListingsStore((state) => state.hasLoadedFavorites);
   const loadFavorites = useListingsStore((state) => state.loadFavorites);
   const resetFavorites = useListingsStore((state) => state.resetFavorites);
+  const removeFavoriteLocally = useListingsStore((state) => state.removeFavoriteLocally);
+  const restoreFavoriteLocally = useListingsStore((state) => state.restoreFavoriteLocally);
+  const pendingIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!accessToken) {
@@ -38,11 +43,29 @@ export function FavoritesScreen({ onListingPress, onStorePress }: FavoritesScree
     loadFavorites({ refresh: true }).catch(() => undefined);
   }, [loadFavorites]);
 
+  const removeFavorite = useCallback(
+    async (listing: Listing) => {
+      if (!accessToken || pendingIdsRef.current.has(listing.id)) return;
+
+      pendingIdsRef.current.add(listing.id);
+      removeFavoriteLocally(listing.id);
+
+      try {
+        await removeFavoriteRequest(listing.id);
+      } catch {
+        restoreFavoriteLocally(listing);
+      } finally {
+        pendingIdsRef.current.delete(listing.id);
+      }
+    },
+    [accessToken, removeFavoriteLocally, restoreFavoriteLocally]
+  );
+
   const showSkeleton = isLoading && !hasLoadedFavorites;
 
   return (
     <ScrollView
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       refreshControl={
         accessToken ? (
           <RefreshControl
@@ -68,6 +91,8 @@ export function FavoritesScreen({ onListingPress, onStorePress }: FavoritesScree
             listing={listing}
             locale={locale}
             featuredLabel={t.common.featured}
+            favorited
+            onToggleFavorite={() => void removeFavorite(listing)}
             onPress={() => onListingPress(listing.id)}
             onStorePress={onStorePress}
           />

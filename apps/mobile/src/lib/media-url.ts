@@ -29,3 +29,17 @@ export function isVideoMedia(item: { imageUrl: string; mediaType?: string | null
   if (item.mediaType === 'VIDEO') return true;
   return /\.(mp4|webm|mov)(\?|#|$)/i.test(item.imageUrl);
 }
+
+export function getListingVideoMedia<T extends { imageUrl: string; mediaType?: string | null }>(
+  items?: T[] | null
+): T | null {
+  if (!items?.length) return null;
+  return items.find((item) => isVideoMedia(item)) ?? null;
+}
+
+export function getListingThumbnailMedia<T extends { imageUrl: string; mediaType?: string | null }>(
+  items?: T[] | null
+): T | null {
+  if (!items?.length) return null;
+  return items.find((item) => !isVideoMedia(item)) ?? null;
+}

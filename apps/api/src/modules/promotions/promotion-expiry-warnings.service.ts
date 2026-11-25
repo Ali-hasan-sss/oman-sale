@@ -18,7 +18,9 @@ export async function warnExpiringPromotions(now = new Date()): Promise<WarnExpi
       deletedAt: null,
       isActive: true,
       endsAt: { gt: now, lte: warningEndsAt },
-      expiryWarningNotifiedAt: null
+      expiryWarningNotifiedAt: null,
+      // Skip soft-deleted ads (renewal reminders must not fire after delete).
+      ad: { deletedAt: null }
     },
     include: {
       ad: { select: { id: true, title: true, userId: true } },

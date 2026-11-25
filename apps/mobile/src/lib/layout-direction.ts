@@ -1,30 +1,46 @@
 import { I18nManager, type FlexStyle, type TextStyle } from 'react-native';
 
+/**
+ * Native layout direction at bundle load. Do not call I18nManager.forceRTL at
+ * runtime — it flips the JS flag without remounting layout and inverts the UI.
+ */
+const NATIVE_RTL = I18nManager.isRTL;
+
 function matchesNative(isRtl: boolean) {
-  return I18nManager.isRTL === isRtl;
+  return NATIVE_RTL === isRtl;
 }
 
 /**
- * Row direction that stays correct whether or not the native I18nManager
- * is already mirroring `flexDirection`.
+ * Row direction relative to the frozen native RTL flag and the app locale.
  */
 export function rowDirection(isRtl: boolean): Pick<FlexStyle, 'flexDirection'> {
   return { flexDirection: matchesNative(isRtl) ? 'row' : 'row-reverse' };
 }
 
 /**
- * Locale start alignment that stays correct on Android when I18nManager
- * already maps `left`/`right` (and `start`/`end`) to the device language.
+ * When native RTL is on, RN mirrors textAlign left/right. Pass the opposite
+ * value so the on-screen edge matches the visual intent.
+ */
+function toNativeTextAlign(visual: 'left' | 'right'): 'left' | 'right' {
+  return NATIVE_RTL ? (visual === 'left' ? 'right' : 'left') : visual;
+}
+
+/**
+ * Map requested alignment to a native textAlign for the app locale.
  */
 export function resolveTextAlign(
   align: TextStyle['textAlign'] | undefined,
   isRtl: boolean
 ): TextStyle['textAlign'] {
   if (align === 'center' || align === 'justify' || align === 'auto') return align;
-  if (align === 'left') return I18nManager.isRTL ? 'end' : 'start';
-  if (align === 'right') return I18nManager.isRTL ? 'start' : 'end';
-  if (align === 'end') return I18nManager.isRTL === isRtl ? 'end' : 'start';
-  return I18nManager.isRTL === isRtl ? 'start' : 'end';
+
+  let visual: 'left' | 'right';
+  if (align === 'left') visual = 'left';
+  else if (align === 'right') visual = 'right';
+  else if (align === 'end') visual = isRtl ? 'left' : 'right';
+  else visual = isRtl ? 'right' : 'left'; // default / start → locale start
+
+  return toNativeTextAlign(visual);
 }
 
 export function textDirection(
@@ -33,6 +49,33 @@ export function textDirection(
 ): Pick<TextStyle, 'textAlign' | 'writingDirection'> {
   return {
     textAlign: resolveTextAlign(align, isRtl),
+    // Keep writing direction on the app locale; do not follow a stale native RTL flag.
+    writingDirection: isRtl ? 'rtl' : 'ltr'
+  };
+}
+
+/**
+ * TextInput alignment for the app (or field) locale.
+ * Unlike Text, TextInput does not reliably mirror left/right under I18nManager,
+ * so we use physical left/right — never the flipped native values.
+ */
+export function inputTextDirection(
+  isRtl: boolean,
+  align?: TextStyle['textAlign']
+): Pick<TextStyle, 'textAlign' | 'writingDirection'> {
+  let textAlign: TextStyle['textAlign'];
+  if (align === 'center' || align === 'justify' || align === 'auto') {
+    textAlign = align;
+  } else if (align === 'left' || align === 'right') {
+    textAlign = align;
+  } else if (align === 'end') {
+    textAlign = isRtl ? 'left' : 'right';
+  } else {
+    textAlign = isRtl ? 'right' : 'left';
+  }
+
+  return {
+    textAlign,
     writingDirection: isRtl ? 'rtl' : 'ltr'
   };
 }

@@ -148,6 +148,32 @@ export const isCategoryUnderSlug = <T extends { id: string; parentId?: string | 
   return false;
 };
 
+/** Detects admin/category filters that duplicate the fixed passenger-cars model-year control. */
+export const isModelYearCategoryFilter = (filter: {
+  slug?: string | null;
+  title?: string | null;
+  titleAr?: string | null;
+  titleEn?: string | null;
+  options?: Array<{ label?: string | null; labelAr?: string | null; labelEn?: string | null }>;
+}) => {
+  const text = [filter.slug, filter.title, filter.titleAr, filter.titleEn]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (/(model[-_\s]?year|year[-_\s]?of[-_\s]?manufacture|سنة\s*الصنع|سنه\s*الصنع|^year$|snat-alsun)/i.test(text)) {
+    return true;
+  }
+
+  const labels = (filter.options ?? [])
+    .map((option) => String(option.label ?? option.labelAr ?? option.labelEn ?? '').trim())
+    .filter(Boolean);
+  if (labels.length < 3) return false;
+
+  const yearLikeCount = labels.filter((label) => /^(19|20)\d{2}$/.test(label)).length;
+  return yearLikeCount / labels.length >= 0.6;
+};
+
 export const selectFilterOption = (currentOptionIds: string[], filterOptionIds: string[], optionId: string) => {
   const withoutSameFilter = currentOptionIds.filter((id) => !filterOptionIds.includes(id));
   return [...withoutSameFilter, optionId];

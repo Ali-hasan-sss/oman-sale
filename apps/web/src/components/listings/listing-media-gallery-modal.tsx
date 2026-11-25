@@ -4,8 +4,9 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { isListingVideo, type ListingMediaItem } from '@/lib/listing-media';
+import { getListingThumbnailMedia, isListingVideo, type ListingMediaItem } from '@/lib/listing-media';
 import { resolveMediaUrl } from '@/lib/media-url';
+import { ListingVideoFrame } from './listing-video-frame';
 
 type ListingMediaGalleryModalProps = {
   items: ListingMediaItem[];
@@ -63,6 +64,8 @@ export function ListingMediaGalleryModal({
 
   const activeItem = items[activeIndex] ?? items[0]!;
   const activeUrl = resolveMediaUrl(activeItem.imageUrl);
+  const thumb = getListingThumbnailMedia(items);
+  const videoPosterUrl = thumb ? resolveMediaUrl(thumb.imageUrl) : undefined;
   const PrevIcon = dir === 'rtl' ? ChevronRight : ChevronLeft;
   const NextIcon = dir === 'rtl' ? ChevronLeft : ChevronRight;
 
@@ -87,9 +90,14 @@ export function ListingMediaGalleryModal({
 
       <div className="relative flex flex-1 items-center justify-center">
         {isListingVideo(activeItem) ? (
-          <video src={activeUrl} controls playsInline className="max-h-[calc(100vh-8rem)] max-w-full px-4" />
+          <ListingVideoFrame
+            src={activeUrl}
+            controls
+            poster={videoPosterUrl}
+            className="max-h-[calc(100vh-8rem)] max-w-full px-4"
+          />
         ) : (
-          <img src={activeUrl} alt="" className="max-h-[calc(100vh-8rem)] max-w-full object-contain px-4" />
+          <img src={activeUrl} alt="" decoding="async" className="max-h-[calc(100vh-8rem)] max-w-full object-contain px-4" />
         )}
 
         {items.length > 1 ? (
@@ -127,9 +135,13 @@ export function ListingMediaGalleryModal({
               aria-label={`${mediaLabel} ${index + 1}`}
             >
               {isListingVideo(item) ? (
-                <div className="flex h-full w-full items-center justify-center bg-slate-800 text-xs font-bold text-white">VIDEO</div>
+                <ListingVideoFrame
+                  src={resolveMediaUrl(item.imageUrl)}
+                  poster={videoPosterUrl}
+                  className="h-full w-full object-cover"
+                />
               ) : (
-                <img src={resolveMediaUrl(item.imageUrl)} alt="" className="h-full w-full object-cover" />
+                <img src={resolveMediaUrl(item.imageUrl)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
               )}
             </button>
           ))}

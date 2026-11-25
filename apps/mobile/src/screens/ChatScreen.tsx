@@ -39,7 +39,7 @@ export function ChatScreen({ onConversationPress }: ChatScreenProps) {
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const text = t.chat;
 
   const listRefreshToken = useChatStore((state) => state.listRefreshToken);
@@ -231,7 +231,7 @@ export function ChatScreen({ onConversationPress }: ChatScreenProps) {
 
   if (!accessToken) {
     return (
-      <View style={[styles.guestWrap, { paddingBottom: scrollBottomPadding }]}>
+      <View style={[styles.guestWrap, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}>
         {listHeader}
         <EmptyState message={t.common.loginRequiredHint} />
       </View>
@@ -243,7 +243,7 @@ export function ChatScreen({ onConversationPress }: ChatScreenProps) {
       data={filtered}
       keyExtractor={(item) => item.id}
       renderItem={renderConversation}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={
         isLoading && conversations.length === 0 ? (

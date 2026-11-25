@@ -96,6 +96,16 @@ export async function syncStoreListingPromotions(storeId: string) {
   return { updated: ads.length };
 }
 
+export function resolveStorePlanAllowance(subscription: {
+  isTrial: boolean;
+  maxListings: number;
+  plan: { trialMaxListings: number; trialDays?: number };
+}) {
+  return subscription.isTrial && subscription.plan.trialMaxListings > 0
+    ? subscription.plan.trialMaxListings
+    : subscription.maxListings;
+}
+
 export function resolveStoreListingLimit(subscription: {
   isTrial: boolean;
   maxListings: number;
@@ -103,16 +113,21 @@ export function resolveStoreListingLimit(subscription: {
   plan: { trialMaxListings: number; trialDays: number };
 }) {
   const baseline = subscription.baselineListings ?? 0;
-  const planAllowance =
-    subscription.isTrial && subscription.plan.trialMaxListings > 0
-      ? subscription.plan.trialMaxListings
-      : subscription.maxListings;
-
-  return baseline + planAllowance;
+  return baseline + resolveStorePlanAllowance(subscription);
 }
 
 export async function countStoreListingsForBaseline(storeId: string) {
   return prisma.ad.count({
     where: { storeId, deletedAt: null, status: 'ACTIVE' }
+  });
+}
+
+/** Slots used in the current subscription period (includes soft-deleted ads). */
+export async function countStoreListingsConsumedSince(storeId: string, since: Date) {
+  return prisma.ad.count({
+    where: {
+      storeId,
+      createdAt: { gte: since }
+    }
   });
 }

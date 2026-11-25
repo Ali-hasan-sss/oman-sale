@@ -1,10 +1,13 @@
-import { Image, Pressable, StyleSheet, View, type ImageSourcePropType } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Pressable, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 
 import { AppText } from './AppText';
+import { LazyRemoteImage } from './LazyRemoteImage';
 import { ListingCoverImage } from './ListingCoverImage';
 import { VerifiedBadge } from './VerifiedBadge';
+import { VideoFramePreview } from './VideoFramePreview';
 import { formatPrice, getCategoryName } from '../data';
-import { isVideoMedia, resolveDeviceMediaUrl } from '../lib/media-url';
+import { getListingThumbnailMedia, getListingVideoMedia, resolveDeviceMediaUrl } from '../lib/media-url';
 import { getListingLocationLabel } from '../lib/oman-locations';
 import { alignSelfStart, insetEnd, insetStart, rowDirection } from '../lib/layout-direction';
 import type { Listing, Locale } from '../types';
@@ -17,6 +20,8 @@ type ListingCardProps = {
   layout?: 'vertical' | 'horizontal';
   embedded?: boolean;
   emptyCoverSource?: ImageSourcePropType;
+  favorited?: boolean;
+  onToggleFavorite?: () => void;
   onPress?: () => void;
   onStorePress?: (slug: string) => void;
 };
@@ -28,11 +33,15 @@ export function ListingCard({
   layout = 'vertical',
   embedded = false,
   emptyCoverSource,
+  favorited = false,
+  onToggleFavorite,
   onPress,
   onStorePress
 }: ListingCardProps) {
   const isHorizontal = layout === 'horizontal';
-  const image = listing.images?.find((item) => !isVideoMedia(item))?.imageUrl;
+  const video = getListingVideoMedia(listing.images);
+  const videoUri = video ? resolveDeviceMediaUrl(video.imageUrl) : '';
+  const image = getListingThumbnailMedia(listing.images)?.imageUrl;
   const category = getCategoryName(listing, locale);
   const isFeatured = Boolean(listing.promotion);
   const storeName = listing.store ? (locale === 'en' ? listing.store.nameEn : listing.store.nameAr) : null;
@@ -42,12 +51,39 @@ export function ListingCard({
   const content = (
     <>
       <View style={[styles.imageWrap, isHorizontal && styles.imageWrapHorizontal]}>
-        <ListingCoverImage
-          uri={image}
-          variant={isHorizontal ? 'cardHorizontal' : 'card'}
-          fallbackSource={emptyCoverSource}
-          style={styles.cover}
-        />
+        {videoUri ? (
+          <>
+            <VideoFramePreview uri={videoUri} style={styles.cover} />
+            <View style={styles.videoBadge}>
+              <Ionicons name="play" size={14} color="#fff" />
+            </View>
+          </>
+        ) : (
+          <ListingCoverImage
+            uri={image}
+            variant={isHorizontal ? 'cardHorizontal' : 'card'}
+            fallbackSource={emptyCoverSource}
+            style={styles.cover}
+          />
+        )}
+        {onToggleFavorite ? (
+          <Pressable
+            style={[styles.favoriteBtn, insetEnd(contentRtl, 10)]}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              onToggleFavorite();
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityState={{ selected: favorited }}
+          >
+            <Ionicons
+              name={favorited ? 'heart' : 'heart-outline'}
+              size={18}
+              color={favorited ? colors.danger : colors.ink}
+            />
+          </Pressable>
+        ) : null}
         {isFeatured ? (
           <View style={[styles.badge, insetStart(contentRtl, 12)]}>
             <AppText style={styles.badgeText}>{listing.promotion?.plan?.badgeLabel ?? featuredLabel}</AppText>
@@ -77,7 +113,7 @@ export function ListingCard({
           >
             <View style={styles.storeAvatar}>
               {storeLogo ? (
-                <Image source={{ uri: resolveDeviceMediaUrl(storeLogo) }} style={styles.storeAvatarImage} />
+                <LazyRemoteImage uri={resolveDeviceMediaUrl(storeLogo)} style={styles.storeAvatarImage} />
               ) : (
                 <AppText style={styles.storeAvatarFallback}>{storeName.slice(0, 1)}</AppText>
               )}
@@ -151,6 +187,32 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%'
   },
+  videoBadge: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    marginTop: -16,
+    marginLeft: -16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    paddingLeft: 2
+  },
+  favoriteBtn: {
+    position: 'absolute',
+    top: 10,
+    zIndex: 4,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    ...shadow
+  },
   badge: {
     position: 'absolute',
     top: 12,
@@ -197,7 +259,7 @@ const styles = StyleSheet.create({
     color: colors.ink,
     fontSize: 12,
     fontWeight: '800',
-    paddingRight: 4
+    paddingHorizontal: 4
   },
   category: {
     position: 'absolute',
@@ -233,7 +295,8 @@ const styles = StyleSheet.create({
     marginBottom: 6
   },
   titleFlex: {
-    flex: 1
+    flex: 1,
+    minWidth: 0
   },
   price: {
     fontSize: 18,

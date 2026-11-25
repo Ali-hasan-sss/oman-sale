@@ -10,14 +10,15 @@ type SkeletonProps = {
   style?: StyleProp<ViewStyle>;
 };
 
+/** Soft brand-tinted bone — no gray borders or RN default chrome. */
 export function Skeleton({ width = '100%', height = 14, borderRadius = 10, style }: SkeletonProps) {
-  const pulse = useRef(new Animated.Value(0.4)).current;
+  const pulse = useRef(new Animated.Value(0.45)).current;
 
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.4, duration: 650, useNativeDriver: true })
+        Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0.45, duration: 700, useNativeDriver: true })
       ])
     );
     loop.start();
@@ -33,6 +34,7 @@ export function Skeleton({ width = '100%', height = 14, borderRadius = 10, style
 
 const styles = StyleSheet.create({
   block: {
-    backgroundColor: colors.brandSoft
+    backgroundColor: colors.brandSoft,
+    borderWidth: 0
   }
 });

@@ -1,9 +1,19 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useMemo, useState } from 'react';
-import { Image, Linking, Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import {
+  Image,
+  InteractionManager,
+  Linking,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent
+} from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 import { AppText } from './AppText';
+import { LazyRemoteImage } from './LazyRemoteImage';
 import { HomeHeroSkeleton } from './skeleton';
 import { GlowButton } from './vertex/GlowButton';
 import { OmanMapSvg } from './vertex/OmanMapSvg';
@@ -17,6 +27,10 @@ import type { HeroSlide } from '../types';
 type HomeHeroSectionProps = {
   onBrowseOffers: () => void;
   onAddListing?: () => void;
+  /** Defer VertexRing / map until after navigation transitions (home tab feel). */
+  deferHeavy?: boolean;
+  /** Extend only the hero background under the floating header / status bar. */
+  bleedTopInset?: number;
 };
 
 const SLIDE_INTERVAL_MS = 6500;
@@ -55,7 +69,12 @@ const copyFor = (locale: string) =>
         explore: 'تصفح الآن'
       };
 
-export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectionProps) {
+export function HomeHeroSection({
+  onBrowseOffers,
+  onAddListing,
+  deferHeavy = false,
+  bleedTopInset = 0
+}: HomeHeroSectionProps) {
   const { locale, isRtl, t } = useI18n();
   const { width } = useWindowDimensions();
   const copy = copyFor(locale);
@@ -64,6 +83,17 @@ export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectio
   const [activeIndex, setActiveIndex] = useState(0);
   const [badgeY, setBadgeY] = useState(0);
   const [ringTop, setRingTop] = useState(0);
+  const [heavyReady, setHeavyReady] = useState(!deferHeavy);
+
+  useEffect(() => {
+    if (!deferHeavy) {
+      setHeavyReady(true);
+      return;
+    }
+    setHeavyReady(false);
+    const task = InteractionManager.runAfterInteractions(() => setHeavyReady(true));
+    return () => task.cancel();
+  }, [deferHeavy]);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,16 +167,33 @@ export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectio
   const mapHeight = Math.max(320, ringTop + mockTop + 80 - badgeY);
   const mapWidth = Math.min(width * 0.96, (mapHeight * 600) / 700);
 
+  const bleedBackground =
+    bleedTopInset > 0 ? (
+      <View pointerEvents="none" style={[styles.bleedStrip, { height: bleedTopInset }]}>
+        <LinearGradient colors={['#ffffff', '#f5f9fc', '#e9f3f8']} style={StyleSheet.absoluteFill} />
+        <LinearGradient
+          colors={['rgba(63,211,239,0.14)', 'rgba(63,211,239,0)']}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+    ) : null;
+
   if (isLoadingApi && !isHeroSlidesLoaded(locale) && slides.length === 0) {
     return (
-      <View style={styles.wrapper}>
-        <HomeHeroSkeleton height={520} embedded />
+      <View>
+        {bleedBackground}
+        <View style={styles.wrapper}>
+          <LinearGradient colors={['#ffffff', '#f5f9fc', '#e9f3f8']} style={StyleSheet.absoluteFill} />
+          <HomeHeroSkeleton height={520} embedded />
+        </View>
       </View>
     );
   }
 
   return (
-    <View style={styles.wrapper}>
+    <View>
+      {bleedBackground}
+      <View style={styles.wrapper}>
       <LinearGradient colors={['#ffffff', '#f5f9fc', '#e9f3f8']} style={StyleSheet.absoluteFill} />
       <LinearGradient
         colors={['rgba(63,211,239,0.14)', 'rgba(63,211,239,0)']}
@@ -154,7 +201,7 @@ export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectio
         pointerEvents="none"
       />
 
-      {badgeY > 0 ? (
+      {heavyReady && badgeY > 0 ? (
         <View pointerEvents="none" style={[styles.map, { top: mapTop, left: (width - mapWidth) / 2, width: mapWidth, height: mapHeight }]}>
           <OmanMapSvg width={mapWidth} height={mapHeight} locale={locale} />
         </View>
@@ -216,7 +263,11 @@ export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectio
 
       {/* ring + browser mock; the mock paints in FRONT of the ring and bleeds off the bottom */}
       <View style={[styles.stage, { height: ringBoxH }]} onLayout={(event) => setRingTop(event.nativeEvent.layout.y)}>
-        <VertexRing shots={shots} width={width} k={k} height={ringBoxH} planeY={PLANE_Y * k} horizonY={HORIZON_Y * k} />
+        {heavyReady ? (
+          <VertexRing shots={shots} width={width} k={k} height={ringBoxH} planeY={PLANE_Y * k} horizonY={HORIZON_Y * k} />
+        ) : (
+          <View style={[styles.ringPlaceholder, { height: ringBoxH * 0.55, marginTop: ringBoxH * 0.12 }]} />
+        )}
 
         <View style={[styles.mock, { top: mockTop }]}>
           <View style={styles.bar}>
@@ -240,7 +291,7 @@ export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectio
             </View>
             <Pressable style={styles.banner} onPress={() => resolveHeroAction(current.buttonLink, onBrowseOffers)}>
               {current.imageUrl ? (
-                <Image source={{ uri: current.imageUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                <LazyRemoteImage uri={current.imageUrl} priority style={StyleSheet.absoluteFill} resizeMode="cover" />
               ) : null}
               <LinearGradient
                 colors={isRtl ? ['rgba(8,14,22,0)', 'rgba(8,14,22,0.75)'] : ['rgba(8,14,22,0.75)', 'rgba(8,14,22,0)']}
@@ -261,14 +312,24 @@ export function HomeHeroSection({ onBrowseOffers, onAddListing }: HomeHeroSectio
           </View>
         </View>
       </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  bleedStrip: {
+    overflow: 'hidden',
+    backgroundColor: '#f5f9fc'
+  },
   wrapper: {
     overflow: 'hidden',
     backgroundColor: '#f5f9fc'
+  },
+  ringPlaceholder: {
+    marginHorizontal: 24,
+    borderRadius: 24,
+    backgroundColor: 'rgba(22,140,78,0.08)'
   },
   topGlow: {
     position: 'absolute',

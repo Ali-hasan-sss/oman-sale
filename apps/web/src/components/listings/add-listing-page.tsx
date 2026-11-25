@@ -15,6 +15,7 @@ import {
   buildSubcategoryFilterLevels,
   getEffectiveCategoryId,
   isCategoryUnderSlug,
+  isModelYearCategoryFilter,
   isSubcategoryPathComplete,
   MODEL_YEAR_MAX,
   MODEL_YEAR_MIN,
@@ -113,12 +114,15 @@ const labels = {
     images: 'الصور',
     video: 'فيديو الإعلان',
     videoTitle: 'اضغط لرفع فيديو قصير للإعلان',
-    videoHint: 'اختياري — يُضغط تلقائياً ثم يُرفع (حد أقصى 10MB بعد الضغط)',
+    videoHint: 'اختياري — يُضغط تلقائياً ثم يُرفع (حد أقصى 25MB بعد الضغط)',
     uploadTitle: 'اضغط لرفع الصور أو اسحبها هنا',
-    uploadHint: 'حتى 8 صور — يُضغط كل ملف تلقائياً (حد أقصى 10MB بعد الضغط)',
+    uploadHint: 'حتى 8 صور — يُضغط كل ملف تلقائياً (حد أقصى 25MB بعد الضغط)',
     uploadError: 'تعذر رفع الملف. حاول مرة أخرى.',
     uploading: 'جاري رفع الملفات...',
     compressing: 'جاري ضغط الملف...',
+    processing: 'جاري المعالجة...',
+    cancelUpload: 'إلغاء الرفع',
+    uploaded: 'تم الرفع',
     removeImage: 'إزالة الصورة',
     adType: 'نوع الإعلان',
     adTypeSubtitle: 'اختر نوع الإعلان المناسب لك',
@@ -172,12 +176,15 @@ const labels = {
     images: 'Images',
     video: 'Listing video',
     videoTitle: 'Click to upload a short listing video',
-    videoHint: 'Optional — auto-compressed before upload (10MB max after compression)',
+    videoHint: 'Optional — auto-compressed before upload (25MB max after compression)',
     uploadTitle: 'Click to upload images or drag them here',
-    uploadHint: 'Up to 8 images — each file is auto-compressed (10MB max after compression)',
+    uploadHint: 'Up to 8 images — each file is auto-compressed (25MB max after compression)',
     uploadError: 'Could not upload file. Please try again.',
     uploading: 'Uploading files...',
     compressing: 'Compressing file...',
+    processing: 'Processing...',
+    cancelUpload: 'Cancel upload',
+    uploaded: 'Uploaded',
     removeImage: 'Remove image',
     adType: 'Ad type',
     adTypeSubtitle: 'Choose the right ad type for you',
@@ -244,6 +251,7 @@ export function AddListingPage() {
   const [publishSource, setPublishSource] = useState<PublishSource>('personal');
   const [isPageDataLoading, setIsPageDataLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isMediaUploading, setIsMediaUploading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -430,6 +438,7 @@ export function AddListingPage() {
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isMediaUploading || isSubmitting) return;
 
     const nextFieldErrors = validateListingForm(
       { title, description, categoryId, city, wilayah, price, modelYear },
@@ -588,37 +597,39 @@ export function AddListingPage() {
 
             {rootCategoryId
               ? subcategoryLevels.map((level) => (
-                  <div key={`${level.parentId}-${level.levelIndex}`} className="mt-4">
+                  <div key={`${level.parentId}-${level.levelIndex}`} className="mt-4 min-w-0">
                     <p className="mb-2 text-sm font-bold text-gray-700">
                       {level.title} *
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      {level.options.map((category) => {
-                        const active = level.selectedId === category.id;
+                    <div className="filter-chips-shell">
+                      <div className="filter-chips-scroll flex gap-2 overflow-x-auto pb-1">
+                        {level.options.map((category) => {
+                          const active = level.selectedId === category.id;
 
-                        return (
-                          <button
-                            key={category.id}
-                            type="button"
-                            onClick={() => {
-                              setSubcategoryPath((current) =>
-                                updateSubcategoryPath(current, level.levelIndex, category.id)
-                              );
-                              clearFieldError('subcategoryPath');
-                              clearFieldError('categoryId');
-                              clearFieldError('filters');
-                            }}
-                            className={`rounded-full px-4 py-2 text-sm transition ${
-                              active
-                                ? 'bg-green-600 text-white'
-                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                            }`}
-                          >
-                            {category.icon ? `${category.icon} ` : ''}
-                            {category.name}
-                          </button>
-                        );
-                      })}
+                          return (
+                            <button
+                              key={category.id}
+                              type="button"
+                              onClick={() => {
+                                setSubcategoryPath((current) =>
+                                  updateSubcategoryPath(current, level.levelIndex, category.id)
+                                );
+                                clearFieldError('subcategoryPath');
+                                clearFieldError('categoryId');
+                                clearFieldError('filters');
+                              }}
+                              className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm transition ${
+                                active
+                                  ? 'bg-green-600 text-white'
+                                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                              }`}
+                            >
+                              {category.icon ? `${category.icon} ` : ''}
+                              {category.name}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                     {!level.selectedId ? (
                       <p className="mt-2 text-sm text-gray-500">
@@ -630,45 +641,49 @@ export function AddListingPage() {
               : null}
 
             {categoryId && (categoryFilters.length > 0 || isCategoryFiltersLoading) ? (
-              <div className="mt-4 space-y-4">
+              <div className="mt-4 min-w-0 space-y-4">
                 <p className="text-sm font-bold text-gray-700">{text.categoryFilters}</p>
                 {isCategoryFiltersLoading ? (
                   <p className="text-sm text-gray-500">{text.loadingFilters}</p>
                 ) : (
-                  categoryFilters.map((filter) => (
-                    <div key={filter.id}>
-                      <p className="mb-2 text-sm font-bold text-gray-600">{filter.title}</p>
-                      <div className="flex flex-wrap gap-2">
-                        {filter.options.map((option) => {
-                          const active = selectedFilterOptionIds.includes(option.id);
+                  categoryFilters
+                    .filter((filter) => !(isPassengerCarsCategory && isModelYearCategoryFilter(filter)))
+                    .map((filter) => (
+                      <div key={filter.id} className="min-w-0">
+                        <p className="mb-2 text-sm font-bold text-gray-600">{filter.title}</p>
+                        <div className="filter-chips-shell">
+                          <div className="filter-chips-scroll flex gap-2 overflow-x-auto pb-1">
+                            {filter.options.map((option) => {
+                              const active = selectedFilterOptionIds.includes(option.id);
 
-                          return (
-                            <button
-                              key={option.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedFilterOptionIds((current) =>
-                                  selectFilterOption(
-                                    current,
-                                    filter.options.map((item) => item.id),
-                                    option.id
-                                  )
-                                );
-                                clearFieldError('filters');
-                              }}
-                              className={`rounded-full px-4 py-2 text-sm transition ${
-                                active
-                                  ? 'bg-green-600 text-white'
-                                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                              }`}
-                            >
-                              {option.label}
-                            </button>
-                          );
-                        })}
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedFilterOptionIds((current) =>
+                                      selectFilterOption(
+                                        current,
+                                        filter.options.map((item) => item.id),
+                                        option.id
+                                      )
+                                    );
+                                    clearFieldError('filters');
+                                  }}
+                                  className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm transition ${
+                                    active
+                                      ? 'bg-green-600 text-white'
+                                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                  }`}
+                                >
+                                  {option.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    ))
                 )}
               </div>
             ) : null}
@@ -775,6 +790,7 @@ export function AddListingPage() {
               videoUrl={videoUrl}
               onImageUrlsChange={setImageUrls}
               onVideoUrlChange={setVideoUrl}
+              onUploadingChange={setIsMediaUploading}
               labels={{
                 imagesTitle: text.uploadTitle,
                 imagesHint: text.uploadHint,
@@ -783,6 +799,9 @@ export function AddListingPage() {
                 remove: text.removeImage,
                 uploading: text.uploading,
                 compressing: text.compressing,
+                processing: text.processing,
+                cancel: text.cancelUpload,
+                uploaded: text.uploaded,
                 uploadError: text.uploadError
               }}
             />
@@ -873,7 +892,7 @@ export function AddListingPage() {
                         }`}
                       >
                         {active ? (
-                          <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-white">
+                          <span className="absolute end-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-white">
                             <Check className="h-4 w-4" />
                           </span>
                         ) : null}
@@ -895,10 +914,16 @@ export function AddListingPage() {
           <div className="flex gap-4">
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isMediaUploading}
               className="flex-1 rounded-lg bg-green-600 px-6 py-3 font-bold text-white transition hover:bg-green-700 disabled:opacity-70"
             >
-              {isSubmitting ? text.publishing : requiresPaidPromotion ? text.proceedToPayment : text.publish}
+              {isSubmitting
+                ? text.publishing
+                : isMediaUploading
+                  ? text.uploading
+                  : requiresPaidPromotion
+                    ? text.proceedToPayment
+                    : text.publish}
             </button>
             <button type="button" onClick={() => router.push(localizedPath('/my-listings'))} className="rounded-lg border border-gray-300 px-6 py-3 transition hover:bg-gray-50">
               {text.cancel}
@@ -963,7 +988,7 @@ function PublishSourceCard({
       }`}
     >
       {active ? (
-        <div className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-white">
+        <div className="absolute end-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-white">
           <Check className="h-4 w-4" />
         </div>
       ) : null}
@@ -1012,14 +1037,14 @@ function PlanCard({
       }`}
     >
       {active ? (
-        <div className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-white">
+        <div className="absolute end-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-green-600 text-white">
           <Check className="h-4 w-4" />
         </div>
       ) : null}
       <div className="mb-1 flex items-center gap-2">
         <h4 className="font-bold">{name}</h4>
         {badgeLabel ? (
-          <span className="rounded-full px-2 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: color || '#16a34a' }}>
+          <span className="rounded-full px-2 py-0.5 text-xs font-bold text-white" style={{ backgroundColor: color || '#168c4e' }}>
             {badgeLabel}
           </span>
         ) : null}

@@ -1,7 +1,12 @@
-import { Worker } from 'bullmq';
+import { Job, Worker } from 'bullmq';
 
 import { env } from '../config/env';
-import { redis } from '../config/redis';
+import { createRedisConnection } from '../config/redis';
+import {
+  MEDIA_UPLOAD_JOB_NAME,
+  processMediaUploadJob,
+  type MediaUploadJobData
+} from '../modules/media/media-upload.jobs';
 import { emitInAppNotification } from '../modules/notifications/emit-notification';
 import { pushTokensRepository } from '../modules/notifications/push-tokens.repository';
 import { deliverAdminEmailNotification } from '../modules/notifications/send-admin-notification';
@@ -16,8 +21,8 @@ import { isTwilioConfigured } from '../shared/sms/twilio-config';
 import { sendWhatsAppNotificationTemplate } from '../shared/whatsapp/whatsapp-client';
 import { isWhatsAppConfigured } from '../shared/whatsapp/whatsapp-config';
 
-const createWorker = (queueName: string) =>
-  new Worker(
+const createWorker = (queueName: string) => {
+  const worker = new Worker(
     queueName,
     async (job) => {
       if (queueName === 'notifications') {
@@ -143,10 +148,31 @@ const createWorker = (queueName: string) =>
         }
       }
 
+      if (queueName === 'image-processing') {
+        if (job.name === MEDIA_UPLOAD_JOB_NAME) {
+          console.log('[image-processing] uploading media', job.id);
+          return processMediaUploadJob(job as Job<MediaUploadJobData>);
+        }
+      }
+
       console.log(`Processing ${queueName} job`, job.name, job.id);
     },
-    { connection: redis }
+    {
+      // Dedicated connection per worker — shared clients leave jobs stuck in "waiting".
+      connection: createRedisConnection()
+    }
   );
+
+  worker.on('failed', (job, error) => {
+    console.error(`[worker:${queueName}] job failed`, job?.id, job?.name, error);
+  });
+
+  worker.on('error', (error) => {
+    console.error(`[worker:${queueName}] error`, error);
+  });
+
+  return worker;
+};
 
 export const workers = [
   createWorker('emails'),

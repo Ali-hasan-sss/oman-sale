@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Linking,
   Pressable,
   ScrollView,
@@ -18,6 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { AppText } from '../components/AppText';
 import { EmptyState } from '../components/EmptyState';
 import { HeroBannersSection } from '../components/HeroBannersSection';
+import { LazyRemoteImage } from '../components/LazyRemoteImage';
 import { ListingImageModal } from '../components/ListingImageModal';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
@@ -35,7 +35,7 @@ export function LandmarkDetailScreen({ idOrSlug }: LandmarkDetailScreenProps) {
   const { locale, t, isRtl } = useI18n();
   const text = t.landmark;
   const textAlign = isRtl ? styles.rtl : styles.ltr;
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const { width: pageWidth } = useWindowDimensions();
   const pagerRef = useRef<FlatList<string>>(null);
   const [destination, setDestination] = useState<TourismDestination | null>(null);
@@ -107,7 +107,7 @@ export function LandmarkDetailScreen({ idOrSlug }: LandmarkDetailScreenProps) {
     <>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: scrollBottomPadding }}
+        contentContainerStyle={{ paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }}
       >
         <View style={styles.hero}>
           {gallery.length === 0 ? null : (
@@ -122,12 +122,16 @@ export function LandmarkDetailScreen({ idOrSlug }: LandmarkDetailScreenProps) {
               style={styles.heroPager}
               keyExtractor={(uri, index) => `${uri}-${index}`}
               getItemLayout={(_, index) => ({ length: pageWidth, offset: pageWidth * index, index })}
+              initialNumToRender={1}
+              windowSize={3}
+              maxToRenderPerBatch={2}
+              removeClippedSubviews
               extraData={activeImage}
               onMomentumScrollEnd={onHeroSwipeEnd}
               onScrollToIndexFailed={() => undefined}
               renderItem={({ item, index }) => (
                 <Pressable style={{ width: pageWidth, height: '100%' }} onPress={() => openGallery(index)}>
-                  <Image source={{ uri: item }} style={styles.heroImage} resizeMode="cover" />
+                  <LazyRemoteImage uri={item} priority={index === activeImage} style={styles.heroImage} resizeMode="cover" />
                 </Pressable>
               )}
             />
@@ -162,7 +166,7 @@ export function LandmarkDetailScreen({ idOrSlug }: LandmarkDetailScreenProps) {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.thumbs, rowDirection(isRtl)]}>
               {gallery.map((uri, index) => (
                 <Pressable key={`${uri}-${index}`} onPress={() => showImage(index)} style={[styles.thumb, activeImage === index && styles.thumbActive]}>
-                  <Image source={{ uri }} style={styles.thumbImage} resizeMode="cover" />
+                  <LazyRemoteImage uri={uri} style={styles.thumbImage} resizeMode="cover" />
                 </Pressable>
               ))}
             </ScrollView>

@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useFrameCallback,
@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { AppText } from '../AppText';
+import { LazyRemoteImage } from '../LazyRemoteImage';
 
 export type RingShot = {
   id: string;
@@ -125,7 +126,12 @@ const RingCard = memo(function RingCard({ index, shot, phase, cx, radius, cardW,
     <Animated.View style={[styles.card, { width: cardW, height: cardH, borderRadius: 12 * k + 2 }, cardStyle]}>
       <LinearGradient colors={['#2b3b50', '#131c28', '#1d1526']} style={StyleSheet.absoluteFill} />
       {shot.image && !broken ? (
-        <Image source={{ uri: shot.image }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setBroken(true)} />
+        <LazyRemoteImage
+          uri={shot.image}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          onError={() => setBroken(true)}
+        />
       ) : null}
       <LinearGradient
         colors={['rgba(4,8,16,0.9)', 'rgba(4,8,16,0.55)', 'rgba(4,8,16,0)']}

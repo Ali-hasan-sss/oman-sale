@@ -53,7 +53,7 @@ type ConversationsResponse = {
   limit: number;
 };
 
-const fallbackImage = 'https://images.unsplash.com/photo-1521791136064-7986c2920216?w=400&h=300&fit=crop';
+const fallbackImage = '/logo.png';
 
 const labels = {
   ar: {
@@ -259,12 +259,19 @@ function ConversationRow({
   const otherUser = getOtherUser(conversation, currentUserId);
   const lastMessage = conversation.messages[0];
   const hasUnread = isRealtimeUnread || Boolean(lastMessage && lastMessage.receiverId === currentUserId && !lastMessage.isRead);
+  const hasAdImage = Boolean(conversation.ad.images?.[0]?.imageUrl);
   const image = conversation.ad.images?.[0]?.imageUrl ?? fallbackImage;
 
   return (
     <Link className="flex items-start gap-3 p-3 transition hover:bg-gray-50 sm:gap-4 sm:p-4" href={localizedPath(`/chat/${conversation.id}`)}>
-      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
-        <img src={image} alt={conversation.ad.title} className="h-full w-full object-cover" />
+      <div className="h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg bg-transparent">
+        <img
+          src={image}
+          alt={conversation.ad.title}
+          loading="lazy"
+          decoding="async"
+          className={`h-full w-full ${hasAdImage ? 'object-cover' : 'object-contain p-2'}`}
+        />
       </div>
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-start justify-between gap-3">

@@ -124,7 +124,12 @@ export function ArticleCommentComposer({ body, setBody, submit, submitting }: Ar
           {submitting ? (
             <ActivityIndicator color="#fff" size="small" />
           ) : (
-            <Ionicons name="send" size={18} color="#fff" />
+            <Ionicons
+              name="send"
+              size={18}
+              color="#fff"
+              style={isRtl ? styles.sendIconOutwardRtl : styles.sendIconOutwardLtr}
+            />
           )}
         </Pressable>
       </View>
@@ -430,7 +435,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    paddingTop: 10
+    paddingTop: 10,
+    paddingBottom: 10
   },
   composerRtl: {
     flexDirection: 'row-reverse'
@@ -454,6 +460,12 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: '#cbd5e1'
+  },
+  sendIconOutwardRtl: {
+    transform: [{ scaleX: -1 }]
+  },
+  sendIconOutwardLtr: {
+    transform: [{ scaleX: 1 }]
   },
   rtl: {
     textAlign: 'right'

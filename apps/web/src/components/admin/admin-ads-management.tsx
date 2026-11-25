@@ -151,6 +151,7 @@ const labels = {
     mediaRemove: 'إزالة',
     mediaUploading: 'جاري الرفع...',
     mediaCompressing: 'جاري الضغط...',
+    mediaUploaded: 'تم الرفع',
     mediaUploadError: 'تعذر رفع الملف.'
   },
   en: {
@@ -201,6 +202,7 @@ const labels = {
     mediaRemove: 'Remove',
     mediaUploading: 'Uploading...',
     mediaCompressing: 'Compressing...',
+    mediaUploaded: 'Uploaded',
     mediaUploadError: 'Could not upload file.'
   }
 };
@@ -491,6 +493,7 @@ export function AdminAdsManagement() {
                   remove: text.mediaRemove,
                   uploading: text.mediaUploading,
                   compressing: text.mediaCompressing,
+                  uploaded: text.mediaUploaded,
                   uploadError: text.mediaUploadError
                 }}
               />
@@ -677,7 +680,7 @@ export function AdminAdsManagement() {
   );
 }
 
-const fallbackAdImage = '/icon.png';
+const fallbackAdImage = '/logo.png';
 
 function AdminAdMediaThumb({
   images,
@@ -693,7 +696,7 @@ function AdminAdMediaThumb({
     return <img src={fallbackAdImage} alt={alt} className="h-9 w-11 shrink-0 rounded-lg object-contain p-1" />;
   }
 
-  return <img src={src} alt={alt} className="h-9 w-11 shrink-0 rounded-lg object-cover" />;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className="h-9 w-11 shrink-0 rounded-lg object-cover" />;
 }
 
 function AdminAdMediaPreview({
@@ -713,10 +716,10 @@ function AdminAdMediaPreview({
   }
 
   if (isListingVideo(cover)) {
-    return <video src={src} controls playsInline preload="metadata" className={className} />;
+    return <video src={src} controls playsInline preload="none" className={className} />;
   }
 
-  return <img src={src} alt={alt} className={className} />;
+  return <img src={src} alt={alt} loading="lazy" decoding="async" className={className} />;
 }
 
 function Field({ children, label }: { children: ReactNode; label: string }) {

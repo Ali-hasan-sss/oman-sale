@@ -1,6 +1,21 @@
 import { prisma } from '../../shared/prisma/client';
 import type { SendMessageDto } from './chat.validation';
 
+const chatAdInclude = {
+  images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' as const } },
+  store: {
+    select: {
+      id: true,
+      nameAr: true,
+      nameEn: true,
+      slug: true,
+      logoUrl: true,
+      phone: true,
+      trustBadgeStatus: true
+    }
+  }
+};
+
 export class ChatRepository {
   private directKey(adId: string, userA: string, userB: string) {
     return [adId, ...[userA, userB].sort()].join(':');
@@ -26,7 +41,7 @@ export class ChatRepository {
         }
       },
       include: {
-        ad: { include: { images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' } } } },
+        ad: { include: chatAdInclude },
         participants: { include: { user: true } }
       }
     });
@@ -40,7 +55,7 @@ export class ChatRepository {
         participants: { some: { userId, deletedAt: null } }
       },
       include: {
-        ad: { include: { images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' } } } },
+        ad: { include: chatAdInclude },
         participants: { include: { user: true } },
         messages: { orderBy: { createdAt: 'desc' }, take: 1 }
       }
@@ -55,7 +70,7 @@ export class ChatRepository {
       prisma.conversation.findMany({
         where,
         include: {
-          ad: { include: { images: { where: { deletedAt: null }, orderBy: { sortOrder: 'asc' } } } },
+          ad: { include: chatAdInclude },
           participants: { include: { user: true } },
           messages: { orderBy: { createdAt: 'desc' }, take: 1 },
           _count: {

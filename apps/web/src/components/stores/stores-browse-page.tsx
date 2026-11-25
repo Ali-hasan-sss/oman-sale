@@ -193,7 +193,8 @@ export function StoresBrowsePage() {
               {isLoadingStoreTypes ? (
                 <FilterChipsSkeleton count={6} />
               ) : (
-                <div className="filter-chips-scroll -mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible">
+                <div className="filter-chips-shell -mx-4 px-4 sm:mx-0 sm:px-0">
+                <div className="filter-chips-scroll flex gap-2.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
                   <TypeChip active={!storeTypeId} onClick={() => setStoreTypeId('')} icon="🛍️">
                     {copy.allStores}
                   </TypeChip>
@@ -207,6 +208,7 @@ export function StoresBrowsePage() {
                       {isAr ? storeType.nameAr : storeType.nameEn}
                     </TypeChip>
                   ))}
+                </div>
                 </div>
               )}
             </div>
@@ -411,7 +413,7 @@ function StoreCard({
         <div className="absolute -bottom-7 end-auto start-5">
           <div className="relative h-16 w-16 overflow-hidden rounded-2xl border-[3px] border-white bg-brand-700 shadow-[0_10px_20px_-10px_rgba(0,0,0,0.6)]">
             {store.logoUrl ? (
-              <img src={store.logoUrl} alt="" className="h-full w-full object-cover" />
+              <img src={store.logoUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
             ) : (
               <span className="flex h-full w-full items-center justify-center text-2xl font-black text-white">
                 {initial}

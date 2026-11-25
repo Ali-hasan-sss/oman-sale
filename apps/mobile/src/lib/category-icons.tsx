@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Image, StyleSheet } from 'react-native';
+import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { AppText } from '../components/AppText';
+import { resolveDeviceMediaUrl } from './media-url';
 
 /** Matches `categoryIconKeys` in apps/api/src/modules/categories/categories.validation.ts */
 export const categoryIconKeys = [
@@ -84,7 +85,7 @@ export const categoryIconKeys = [
 export type CategoryIconKey = (typeof categoryIconKeys)[number];
 
 const iconNameMap: Record<CategoryIconKey, keyof typeof Ionicons.glyphMap> = {
-  anchor: 'anchor-outline',
+  anchor: 'boat-outline',
   baby: 'balloon-outline',
   bag: 'bag-outline',
   bike: 'bicycle-outline',
@@ -111,7 +112,7 @@ const iconNameMap: Record<CategoryIconKey, keyof typeof Ionicons.glyphMap> = {
   globe: 'globe-outline',
   graduation: 'school-outline',
   hammer: 'hammer-outline',
-  hardhat: 'hard-hat-outline',
+  hardhat: 'construct-outline',
   headphones: 'headset-outline',
   heart: 'heart-outline',
   home: 'home-outline',
@@ -166,34 +167,60 @@ export const isCategoryIconKey = (value?: string | null): value is CategoryIconK
 export const isCategoryEmojiIcon = (value?: string | null) =>
   Boolean(value && !isCategoryIconKey(value) && /\p{Extended_Pictographic}/u.test(value));
 
+export const hasCategoryVisual = (category: { icon?: string | null; iconImageUrl?: string | null }) =>
+  Boolean(category.iconImageUrl || category.icon);
+
 type CategoryIconProps = {
   icon?: string | null;
   iconImageUrl?: string | null;
   size?: number;
   color?: string;
+  /** Stretch the image to fill a square frame (home cards / chips). */
+  frame?: boolean;
+  style?: StyleProp<ViewStyle>;
 };
 
-export function CategoryIcon({ icon, iconImageUrl, size = 28, color = '#087a50' }: CategoryIconProps) {
-  if (iconImageUrl) {
+export function CategoryIcon({
+  icon,
+  iconImageUrl,
+  size = 28,
+  color = '#087a50',
+  frame = false,
+  style
+}: CategoryIconProps) {
+  const imageUri = iconImageUrl ? resolveDeviceMediaUrl(iconImageUrl) || iconImageUrl : '';
+
+  if (imageUri) {
+    const radius = frame ? size * 0.22 : size * 0.15;
     return (
-      <Image
-        source={{ uri: iconImageUrl }}
-        style={{ width: size, height: size, borderRadius: size * 0.15 }}
-        resizeMode="cover"
-      />
+      <View style={[{ width: size, height: size, borderRadius: radius, overflow: 'hidden' }, style]}>
+        <Image source={{ uri: imageUri }} style={styles.imageFill} resizeMode="cover" />
+      </View>
     );
   }
 
   if (isCategoryEmojiIcon(icon)) {
-    return <AppText style={[styles.emoji, { fontSize: size * 0.92, lineHeight: size * 1.05 }]}>{icon}</AppText>;
+    return (
+      <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+        <AppText style={[styles.emoji, { fontSize: size * 0.92, lineHeight: size * 1.05 }]}>{icon}</AppText>
+      </View>
+    );
   }
 
   const name = isCategoryIconKey(icon) ? iconNameMap[icon] : 'apps-outline';
-  return <Ionicons name={name} size={size} color={color} />;
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      <Ionicons name={name} size={size * 0.92} color={color} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
   emoji: {
     textAlign: 'center'
+  },
+  imageFill: {
+    width: '100%',
+    height: '100%'
   }
 });

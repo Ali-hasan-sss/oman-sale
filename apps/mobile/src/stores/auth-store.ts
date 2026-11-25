@@ -42,11 +42,14 @@ type AuthState = {
   isHydrated: boolean;
   isAuthenticating: boolean;
   authError?: string;
+  /** Set when refresh fails so UI can open login and restore the previous screen. */
+  sessionExpired: boolean;
   hydrate: () => Promise<void>;
   setSession: (session: AuthSession) => Promise<void>;
   setUser: (user: User) => Promise<void>;
   setTokens: (tokens: AuthTokens) => Promise<void>;
-  clearSession: () => Promise<void>;
+  clearSession: (options?: { expired?: boolean }) => Promise<void>;
+  acknowledgeSessionExpired: () => void;
   logout: () => Promise<void>;
   login: (email: string, password: string) => Promise<
     | AuthSuccess
@@ -97,6 +100,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isHydrated: false,
   isAuthenticating: false,
   authError: undefined,
+  sessionExpired: false,
 
   hydrate: async () => {
     try {
@@ -105,7 +109,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accessToken: session.accessToken,
         refreshToken: session.refreshToken,
         user: session.user,
-        isHydrated: true
+        isHydrated: true,
+        sessionExpired: false
       });
 
       if (session.accessToken && session.refreshToken) {
@@ -122,7 +127,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       accessToken: session.tokens.accessToken,
       refreshToken: session.tokens.refreshToken,
       user: session.user,
-      authError: undefined
+      authError: undefined,
+      sessionExpired: false
     });
   },
 
@@ -135,17 +141,27 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   setTokens: async (tokens) => {
     await persistTokens(tokens);
-    set({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
+    set({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, sessionExpired: false });
   },
 
-  clearSession: async () => {
+  clearSession: async (options) => {
     await clearStoredSession();
-    set({ accessToken: undefined, refreshToken: undefined, user: undefined, authError: undefined });
+    set({
+      accessToken: undefined,
+      refreshToken: undefined,
+      user: undefined,
+      authError: undefined,
+      sessionExpired: Boolean(options?.expired)
+    });
+  },
+
+  acknowledgeSessionExpired: () => {
+    set({ sessionExpired: false });
   },
 
   logout: async () => {
     await signOutGoogleNative().catch(() => undefined);
-    await get().clearSession();
+    await get().clearSession({ expired: false });
   },
 
   login: async (email, password) => {
@@ -373,7 +389,7 @@ export function bindAuthStoreToApi() {
   setupApiInterceptors({
     getAccessToken: () => useAuthStore.getState().accessToken,
     refreshTokens: () => useAuthStore.getState().refreshAccessToken(),
-    clearSession: () => useAuthStore.getState().clearSession(),
+    clearSession: (options) => useAuthStore.getState().clearSession(options),
     markAccountRestricted: (reason) => useAuthStore.getState().markAccountRestricted(reason)
   });
   setupApiLogging();

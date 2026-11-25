@@ -7,6 +7,9 @@ export type SearchSuggestion = {
   id: string;
   slug?: string;
   label: string;
+  imageUrl?: string | null;
+  icon?: string | null;
+  iconImageUrl?: string | null;
 };
 
 export async function fetchSearchSuggestions(params: { q: string; locale: 'ar' | 'en'; limit?: number }) {

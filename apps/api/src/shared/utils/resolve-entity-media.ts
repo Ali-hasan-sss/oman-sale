@@ -12,6 +12,7 @@ export function resolveAdMedia<T>(ad: T): T {
     } | null;
     user?: {
       avatar?: string | null;
+      coverUrl?: string | null;
       trustBadgeStatus?: string | null;
     } | null;
   };
@@ -43,7 +44,12 @@ export function resolveAdMedia<T>(ad: T): T {
   const user = record.user
     ? {
         ...record.user,
-        avatar: record.user.avatar ? resolveMediaUrl(record.user.avatar) : record.user.avatar
+        avatar: record.user.avatar ? resolveMediaUrl(record.user.avatar) : record.user.avatar,
+        ...(record.user.coverUrl !== undefined
+          ? {
+              coverUrl: record.user.coverUrl ? resolveMediaUrl(record.user.coverUrl) : record.user.coverUrl
+            }
+          : {})
       }
     : record.user;
 
@@ -77,11 +83,18 @@ export function resolveStoreMedia<T>(store: T): T {
 }
 
 export function resolveUserMedia<T>(user: T): T {
-  const record = user as T & { avatar?: string | null; trustBadgeStatus?: string | null };
+  const record = user as T & {
+    avatar?: string | null;
+    coverUrl?: string | null;
+    trustBadgeStatus?: string | null;
+  };
 
   return {
     ...user,
     avatar: record.avatar ? resolveMediaUrl(record.avatar) : record.avatar,
+    ...(record.coverUrl !== undefined
+      ? { coverUrl: record.coverUrl ? resolveMediaUrl(record.coverUrl) : record.coverUrl }
+      : {}),
     ...(record.trustBadgeStatus !== undefined
       ? mapTrustBadgePublic(record.trustBadgeStatus as never)
       : {})

@@ -7,6 +7,10 @@ import { registerScheduledJobs } from './jobs/scheduler';
 import { prisma } from './shared/prisma/client';
 
 const server = http.createServer(app);
+// Large media uploads (videos up to 25MB) need longer than Node's default timeouts.
+server.requestTimeout = 0;
+server.headersTimeout = 120_000;
+server.keepAliveTimeout = 120_000;
 createSocketServer(server);
 
 void registerScheduledJobs().catch((error) => {

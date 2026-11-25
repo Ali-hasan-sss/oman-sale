@@ -24,7 +24,7 @@ type CompleteProfileScreenProps = {
 
 export function CompleteProfileScreen({ onSuccess, onNeedsLogin }: CompleteProfileScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const user = useAuthStore((state) => state.user);
   const accessToken = useAuthStore((state) => state.accessToken);
   const completeProfileSendPhone = useAuthStore((state) => state.completeProfileSendPhone);
@@ -43,8 +43,7 @@ export function CompleteProfileScreen({ onSuccess, onNeedsLogin }: CompleteProfi
   const [error, setError] = useState('');
 
   const textAlign = isRtl ? styles.rtl : styles.ltr;
-  const inputAlign = isRtl ? styles.inputRtl : styles.inputLtr;
-  const scrollContentStyle = [styles.content, { paddingBottom: scrollBottomPadding }];
+  const scrollContentStyle = [styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }];
 
   useEffect(() => {
     if (!accessToken || !user) {
@@ -210,7 +209,8 @@ export function CompleteProfileScreen({ onSuccess, onNeedsLogin }: CompleteProfi
           autoComplete="new-password"
           textContentType="newPassword"
           autoCapitalize="none"
-          style={[styles.input, inputAlign]}
+          direction="ltr"
+          style={styles.input}
         />
         <AppTextInput
           value={confirmPassword}
@@ -220,7 +220,8 @@ export function CompleteProfileScreen({ onSuccess, onNeedsLogin }: CompleteProfi
           autoComplete="new-password"
           textContentType="newPassword"
           autoCapitalize="none"
-          style={[styles.input, inputAlign]}
+          direction="ltr"
+          style={styles.input}
         />
         {error ? <AppText style={[styles.error, textAlign]}>{error}</AppText> : null}
         <PrimaryButton
@@ -251,7 +252,7 @@ export function CompleteProfileScreen({ onSuccess, onNeedsLogin }: CompleteProfi
         autoComplete="name"
         textContentType="name"
         autoCapitalize="words"
-        style={[styles.input, inputAlign]}
+        style={styles.input}
       />
 
       <AppText style={[styles.label, textAlign]}>{t.auth.phone}</AppText>

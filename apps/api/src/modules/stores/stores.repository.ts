@@ -346,6 +346,16 @@ export class StoresRepository {
     });
   }
 
+  /** Includes soft-deleted ads — deleting does not free plan slots. */
+  countListingsConsumedSince(storeId: string, since: Date) {
+    return prisma.ad.count({
+      where: {
+        storeId,
+        createdAt: { gte: since }
+      }
+    });
+  }
+
   listForAdmin(query: import('./stores.validation').ListAdminStoresQuery) {
     const where: Prisma.StoreWhereInput = {
       deletedAt: null,

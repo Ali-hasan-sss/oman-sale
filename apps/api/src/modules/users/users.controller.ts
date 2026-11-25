@@ -1,10 +1,25 @@
 import type { Request, Response } from 'express';
 
+import { getRequiredParam } from '../../shared/utils/request';
+import type { ListAdsQuery } from '../ads/ads.validation';
 import { usersService } from './users.service';
 
 export class UsersController {
   async me(req: Request, res: Response) {
     res.json({ data: await usersService.me(req.user!.id) });
+  }
+
+  async getPublicSeller(req: Request, res: Response) {
+    res.json({ data: await usersService.getPublicSeller(getRequiredParam(req, 'id')) });
+  }
+
+  async listPublicSellerAds(req: Request, res: Response) {
+    res.json({
+      data: await usersService.listPublicSellerAds(
+        getRequiredParam(req, 'id'),
+        req.query as unknown as ListAdsQuery
+      )
+    });
   }
 
   async updateProfile(req: Request, res: Response) {

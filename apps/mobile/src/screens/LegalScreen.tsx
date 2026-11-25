@@ -17,7 +17,7 @@ type LegalScreenProps = {
 export function LegalScreen({ kind }: LegalScreenProps) {
   const { locale, t, isRtl } = useI18n();
   const text = t.legal;
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const textAlign = isRtl ? styles.rtl : styles.ltr;
   const [loading, setLoading] = useState(true);
   const titleByKind = {
@@ -72,7 +72,7 @@ export function LegalScreen({ kind }: LegalScreenProps) {
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       showsVerticalScrollIndicator={false}
     >
       <AppText style={[styles.title, textAlign]}>{title}</AppText>

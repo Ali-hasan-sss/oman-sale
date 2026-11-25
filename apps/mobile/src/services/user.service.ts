@@ -6,7 +6,39 @@ export type UpdateProfilePayload = {
   phone?: string;
   bio?: string;
   avatar?: string | null;
+  coverUrl?: string | null;
 };
+
+export type PublicSeller = {
+  id: string;
+  fullName: string;
+  phone?: string | null;
+  avatar?: string | null;
+  coverUrl?: string | null;
+  bio?: string | null;
+  listingsCount: number;
+  trustBadgeApproved?: boolean;
+  createdAt?: string;
+};
+
+export type PublicSellerAdsResponse = {
+  items: import('../types').Listing[];
+  total: number;
+  page: number;
+  limit: number;
+};
+
+export async function fetchPublicSeller(id: string) {
+  const response = await http.get<ApiEnvelope<PublicSeller>>(API_ENDPOINTS.users.publicById(id));
+  return response.data.data;
+}
+
+export async function fetchPublicSellerAds(id: string, params?: { page?: number; limit?: number }) {
+  const response = await http.get<ApiEnvelope<PublicSellerAdsResponse>>(API_ENDPOINTS.users.publicAds(id), {
+    params
+  });
+  return response.data.data;
+}
 
 export async function fetchCurrentUser() {
   const response = await http.get<ApiEnvelope<User>>(API_ENDPOINTS.users.me);
@@ -36,6 +68,18 @@ export async function verifyEmailChangeRequest(email: string, code: string) {
     code
   });
   return response.data.data;
+}
+
+export async function requestPhoneVerificationRequest(
+  phone: string,
+  locale: Locale,
+  channel: 'whatsapp' | 'sms' = 'whatsapp'
+) {
+  await http.post(API_ENDPOINTS.users.requestPhoneVerification, { phone, locale, channel });
+}
+
+export async function verifyPhoneRequest(phone: string, code: string) {
+  await http.post(API_ENDPOINTS.users.verifyPhone, { phone, code });
 }
 
 export async function deleteAccountRequest() {

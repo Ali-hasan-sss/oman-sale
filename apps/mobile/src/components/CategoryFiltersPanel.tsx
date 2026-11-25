@@ -151,7 +151,7 @@ export function CategoryFiltersPanel({
             onChangeText={(search) => onDraftChange({ search })}
             placeholder={locale === 'ar' ? 'ابحث في العروض...' : 'Search listings...'}
             placeholderTextColor={colors.muted}
-            style={[styles.searchInput, isRtl ? styles.inputRtl : styles.inputLtr]}
+            style={styles.searchInput}
           />
 
           {isLoadingFilters ? (
@@ -249,7 +249,8 @@ export function CategoryFiltersPanel({
                     placeholder={messages.minPrice}
                     placeholderTextColor={colors.muted}
                     keyboardType="numeric"
-                    style={[styles.priceInput, isRtl ? styles.inputRtl : styles.inputLtr]}
+                    direction="ltr"
+                    style={styles.priceInput}
                   />
                   <AppText style={styles.priceDash}>-</AppText>
                   <AppTextInput
@@ -258,7 +259,8 @@ export function CategoryFiltersPanel({
                     placeholder={messages.maxPrice}
                     placeholderTextColor={colors.muted}
                     keyboardType="numeric"
-                    style={[styles.priceInput, isRtl ? styles.inputRtl : styles.inputLtr]}
+                    direction="ltr"
+                    style={styles.priceInput}
                   />
                 </View>
               </FilterSection>

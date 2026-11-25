@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
-  Image,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -20,6 +19,7 @@ import { AppText } from '../components/AppText';
 import { AppTextInput } from '../components/AppTextInput';
 import { EmptyState } from '../components/EmptyState';
 import { HeroBannersSection } from '../components/HeroBannersSection';
+import { LazyRemoteImage } from '../components/LazyRemoteImage';
 import { FilterChipsSkeleton, StoreBrowseGridSkeleton } from '../components/skeleton';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { CategoryIcon } from '../lib/category-icons';
@@ -51,7 +51,7 @@ type StoresBrowseScreenProps = {
 
 export function StoresBrowseScreen({ onStorePress, onAddStore }: StoresBrowseScreenProps) {
   const { locale, t, isRtl } = useI18n();
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const text = t.storesBrowse;
 
   const [storeTypes, setStoreTypes] = useState<StoreType[]>([]);
@@ -169,7 +169,7 @@ export function StoresBrowseScreen({ onStorePress, onAddStore }: StoresBrowseScr
   return (
     <ScrollView
       style={styles.page}
-      contentContainerStyle={[styles.content, { paddingBottom: scrollBottomPadding }]}
+      contentContainerStyle={[styles.content, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       nestedScrollEnabled
@@ -344,7 +344,7 @@ function StoreBrowseCard({
       <View style={styles.cardCoverWrap}>
         <LinearGradient colors={['#2da864', '#11703e', '#0a4024']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
         {store.coverUrl && !coverBroken ? (
-          <Image source={{ uri: store.coverUrl }} style={styles.cardCover} onError={() => setCoverBroken(true)} />
+          <LazyRemoteImage uri={store.coverUrl} style={styles.cardCover} onError={() => setCoverBroken(true)} />
         ) : (
           <View style={styles.cardCoverFallback}>
             {store.storeType?.icon ? (
@@ -356,7 +356,7 @@ function StoreBrowseCard({
         )}
         <View style={[styles.cardLogoWrap, isRtl ? { right: 10 } : { left: 10 }]}>
           {store.logoUrl ? (
-            <Image source={{ uri: store.logoUrl }} style={styles.cardLogo} />
+            <LazyRemoteImage uri={store.logoUrl} style={styles.cardLogo} />
           ) : (
             <AppText style={styles.cardInitial}>{initial}</AppText>
           )}
@@ -618,7 +618,8 @@ const styles = StyleSheet.create({
     gap: 4
   },
   cardTitle: {
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
     fontWeight: '900',
     color: colors.ink,
     fontSize: 14.5,

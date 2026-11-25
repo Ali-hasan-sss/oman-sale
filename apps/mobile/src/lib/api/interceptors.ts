@@ -10,7 +10,7 @@ type AuthTokens = AuthSession['tokens'];
 export type ApiInterceptorDeps = {
   getAccessToken: () => string | undefined;
   refreshTokens: () => Promise<AuthTokens>;
-  clearSession: () => Promise<void>;
+  clearSession: (options?: { expired?: boolean }) => Promise<void>;
   markAccountRestricted?: (reason: 'blocked' | 'inactive') => Promise<void>;
 };
 
@@ -39,6 +39,23 @@ export function setupApiInterceptors(next: ApiInterceptorDeps) {
     const token = deps?.getAccessToken();
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    // RN FormData must not ship a Content-Type without boundary (`instanceof` can fail across realms).
+    const data = config.data as { append?: unknown } | FormData | undefined;
+    const looksLikeFormData =
+      (typeof FormData !== 'undefined' && data instanceof FormData) ||
+      (data != null && typeof data === 'object' && typeof data.append === 'function');
+    if (looksLikeFormData) {
+      const headers = config.headers as { delete?: (key: string) => void; set?: (key: string, value: string) => void } &
+        Record<string, unknown>;
+      if (typeof headers.delete === 'function') {
+        headers.delete('Content-Type');
+        headers.delete('content-type');
+      } else {
+        delete headers['Content-Type'];
+        delete headers['content-type'];
+      }
     }
 
     return config;
@@ -80,7 +97,7 @@ export function setupApiInterceptors(next: ApiInterceptorDeps) {
         originalRequest.headers.Authorization = `Bearer ${tokens.accessToken}`;
         return http(originalRequest);
       } catch {
-        await deps.clearSession();
+        await deps.clearSession({ expired: true });
         throw error;
       }
     }

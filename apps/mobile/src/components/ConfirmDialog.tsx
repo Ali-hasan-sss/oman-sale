@@ -1,5 +1,6 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AnimatedModal } from './AnimatedModal';
 import { AppText } from './AppText';
 import { useI18n } from '../i18n';
 import { rowDirection } from '../lib/layout-direction';
@@ -29,39 +30,29 @@ export function ConfirmDialog({
   const { isRtl } = useI18n();
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <View style={styles.backdrop}>
-        <View style={styles.card}>
-          <AppText style={styles.title}>{title}</AppText>
-          <AppText style={styles.message}>{message}</AppText>
-          <View style={[styles.actions, rowDirection(isRtl)]}>
-            <Pressable style={[styles.button, styles.cancelButton]} onPress={onCancel}>
-              <AppText style={styles.cancelText}>{cancelLabel}</AppText>
-            </Pressable>
-            <Pressable
-              style={[styles.button, destructive ? styles.destructiveButton : styles.confirmButton]}
-              onPress={onConfirm}
-            >
-              <AppText style={styles.confirmText}>{confirmLabel}</AppText>
-            </Pressable>
-          </View>
+    <AnimatedModal visible={visible} onRequestClose={onCancel}>
+      <View style={styles.card}>
+        <AppText style={styles.title}>{title}</AppText>
+        <AppText style={styles.message}>{message}</AppText>
+        <View style={[styles.actions, rowDirection(isRtl)]}>
+          <Pressable style={[styles.button, styles.cancelButton]} onPress={onCancel}>
+            <AppText style={styles.cancelText}>{cancelLabel}</AppText>
+          </Pressable>
+          <Pressable
+            style={[styles.button, destructive ? styles.destructiveButton : styles.confirmButton]}
+            onPress={onConfirm}
+          >
+            <AppText style={styles.confirmText}>{confirmLabel}</AppText>
+          </Pressable>
         </View>
       </View>
-    </Modal>
+    </AnimatedModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24
-  },
   card: {
     width: '100%',
-    maxWidth: 400,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: 22

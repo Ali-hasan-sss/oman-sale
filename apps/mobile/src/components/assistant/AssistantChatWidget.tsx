@@ -8,7 +8,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   useWindowDimensions,
   View
 } from 'react-native';
@@ -16,6 +15,7 @@ import { useKeyboardState } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '../AppText';
+import { AppTextInput } from '../AppTextInput';
 import { AssistantListingCarousel } from './AssistantListingCarousel';
 import { AssistantStoreCarousel } from './AssistantStoreCarousel';
 import { AssistantArticleCarousel } from './AssistantArticleCarousel';
@@ -64,13 +64,21 @@ export function AssistantChatWidget({
   onRegister
 }: AssistantChatWidgetProps) {
   const { locale, isRtl, t } = useI18n();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const a = t.assistant;
   const insets = useSafeAreaInsets();
   const { height: trackedKeyboardHeight, isVisible: trackedKeyboardOpen } = useKeyboardState();
   const [fallbackKeyboardHeight, setFallbackKeyboardHeight] = useState(0);
   const keyboardHeight = trackedKeyboardHeight || fallbackKeyboardHeight;
   const keyboardOpen = trackedKeyboardOpen || fallbackKeyboardHeight > 0;
+  const panelMaxHeight = useMemo(() => {
+    const topGap = Math.max(insets.top, 12) + 8;
+    if (keyboardOpen && keyboardHeight > 0) {
+      // Fit between status bar and keyboard so the header never slides off-screen.
+      return Math.max(280, windowHeight - keyboardHeight - topGap);
+    }
+    return Math.round(windowHeight * 0.88);
+  }, [keyboardHeight, keyboardOpen, insets.top, windowHeight]);
   const user = useAuthStore((state) => state.user);
   const isAuthenticated = Boolean(user);
   const [open, setOpen] = useState(false);
@@ -169,9 +177,13 @@ export function AssistantChatWidget({
           <View
             style={[
               styles.panel,
-              keyboardOpen
-                ? { marginBottom: keyboardHeight, maxHeight: '100%' }
-                : { paddingBottom: Math.max(insets.bottom, 8) }
+              {
+                maxHeight: panelMaxHeight,
+                // Explicit height when keyboard is open so flex can shrink messages, not the header.
+                height: keyboardOpen ? panelMaxHeight : undefined,
+                marginBottom: keyboardOpen ? keyboardHeight : 0,
+                paddingBottom: keyboardOpen ? 8 : Math.max(insets.bottom, 8)
+              }
             ]}
           >
             <View style={styles.header}>
@@ -203,7 +215,7 @@ export function AssistantChatWidget({
 
             <ScrollView
               ref={scrollRef}
-              style={styles.messages}
+              style={keyboardOpen ? styles.messagesKeyboardOpen : styles.messages}
               contentContainerStyle={styles.messagesContent}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -321,14 +333,15 @@ export function AssistantChatWidget({
             {error ? <AppText style={styles.error}>{error}</AppText> : null}
 
             <View style={styles.composer}>
-                <TextInput
+                <AppTextInput
                   value={draft}
                   onChangeText={setDraft}
                   placeholder={a.placeholder}
                   placeholderTextColor="#9B9B9B"
                   multiline
                   editable={!isLoading}
-                  style={[styles.input, isRtl ? styles.rtl : styles.ltr]}
+                  direction={isRtl ? 'rtl' : 'ltr'}
+                  style={styles.input}
                   onSubmitEditing={handleSend}
                 />
                 <Pressable
@@ -373,7 +386,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15,23,42,0.35)'
   },
   panel: {
-    maxHeight: '88%',
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
@@ -386,7 +398,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#EFEFEF'
+    borderBottomColor: '#EFEFEF',
+    flexShrink: 0
   },
   headerBrand: {
     flexDirection: 'row',
@@ -438,8 +451,14 @@ const styles = StyleSheet.create({
     borderRadius: 10
   },
   messages: {
+    // Closed keyboard: size to content (panel has no fixed height).
     flexGrow: 0,
     flexShrink: 1
+  },
+  messagesKeyboardOpen: {
+    // Open keyboard: panel has a fixed height — fill remaining space under the header.
+    flex: 1,
+    minHeight: 0
   },
   messagesContent: {
     paddingHorizontal: 16,
@@ -591,7 +610,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 8,
     borderTopWidth: 1,
-    borderTopColor: '#EFEFEF'
+    borderTopColor: '#EFEFEF',
+    flexShrink: 0
   },
   input: {
     flex: 1,

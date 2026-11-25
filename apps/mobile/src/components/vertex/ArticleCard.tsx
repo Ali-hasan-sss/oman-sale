@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { AppText } from '../AppText';
+import { LazyRemoteImage } from '../LazyRemoteImage';
 import { useI18n } from '../../i18n';
 import { alignSelfStart } from '../../lib/layout-direction';
 import type { ArticleSummary } from '../../services/articles.service';
@@ -39,7 +40,12 @@ export function ArticleCard({ article, onPress }: ArticleCardProps) {
           <AppText style={styles.fallbackEmoji}>📰</AppText>
         </View>
         {article.coverImageUrl && !broken ? (
-          <Image source={{ uri: article.coverImageUrl }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setBroken(true)} />
+          <LazyRemoteImage
+            uri={article.coverImageUrl}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+            onError={() => setBroken(true)}
+          />
         ) : null}
       </View>
       <View style={styles.body}>

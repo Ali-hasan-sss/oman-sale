@@ -1,13 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
-import { ResizeMode, Video } from 'expo-av';
+import { ResizeMode } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 
 import { AppText } from './AppText';
+import { UploadProgressBar, type UploadProgressStage } from './UploadProgressBar';
+import { VideoFramePreview } from './VideoFramePreview';
 import { resolveDeviceMediaUrl } from '../lib/media-url';
-import { isAdVideoTooLarge, uploadAdMedia } from '../services/media.service';
 import { insetEnd, rowDirection } from '../lib/layout-direction';
+import {
+  MediaUploadCancelledError,
+  isAdVideoTooLarge,
+  uploadAdMedia
+} from '../services/media.service';
 import { colors, radius } from '../theme';
 
 const MAX_IMAGES = 8;
@@ -17,6 +23,7 @@ type ListingAdMediaPickerProps = {
   videoUrl: string | null;
   onImageUrlsChange: (urls: string[]) => void;
   onVideoUrlChange: (url: string | null) => void;
+  onUploadingChange?: (uploading: boolean) => void;
   labels: {
     images: string;
     uploadTitle: string;
@@ -25,6 +32,9 @@ type ListingAdMediaPickerProps = {
     videoTitle: string;
     videoHint: string;
     uploading: string;
+    processing?: string;
+    cancelUpload?: string;
+    uploaded: string;
     removeImage: string;
     uploadError: string;
     videoTooLarge: string;
@@ -46,7 +56,6 @@ function MediaThumb({ reference, localUri }: { reference: string; localUri?: str
     <Image
       source={{ uri }}
       style={styles.thumbImage}
-      resizeMode="cover"
       onError={() => {
         if (remoteUri && uri !== remoteUri) setUri(remoteUri);
       }}
@@ -57,22 +66,14 @@ function MediaThumb({ reference, localUri }: { reference: string; localUri?: str
 function VideoPreview({ reference, localUri }: { reference: string; localUri?: string }) {
   const remoteUri = resolveDeviceMediaUrl(reference);
   const uri = localUri || remoteUri;
-  const [sourceUri, setSourceUri] = useState(uri);
-
-  useEffect(() => {
-    if (localUri) setSourceUri(localUri);
-  }, [localUri]);
-
+  if (!uri) return null;
   return (
-    <Video
-      source={{ uri: sourceUri }}
+    <VideoFramePreview
+      uri={uri}
       style={styles.videoPlayer}
       useNativeControls
       resizeMode={ResizeMode.COVER}
       shouldPlay={false}
-      onError={() => {
-        if (remoteUri && sourceUri !== remoteUri) setSourceUri(remoteUri);
-      }}
     />
   );
 }
@@ -80,13 +81,13 @@ function VideoPreview({ reference, localUri }: { reference: string; localUri?: s
 function guessMimeType(uri: string, kind: 'image' | 'video') {
   const lower = uri.toLowerCase();
   if (kind === 'video') {
-    if (lower.endsWith('.webm')) return 'video/webm';
-    if (lower.endsWith('.mov')) return 'video/quicktime';
+    if (lower.includes('.webm')) return 'video/webm';
+    if (lower.includes('.mov')) return 'video/quicktime';
     return 'video/mp4';
   }
-  if (lower.endsWith('.png')) return 'image/png';
-  if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.includes('.png')) return 'image/png';
+  if (lower.includes('.webp')) return 'image/webp';
+  if (lower.includes('.gif')) return 'image/gif';
   return 'image/jpeg';
 }
 
@@ -95,16 +96,66 @@ export function ListingAdMediaPicker({
   videoUrl,
   onImageUrlsChange,
   onVideoUrlChange,
+  onUploadingChange,
   labels,
   isRtl,
   disabled
 }: ListingAdMediaPickerProps) {
-  const [uploadingImages, setUploadingImages] = useState(false);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [imageStage, setImageStage] = useState<UploadProgressStage>('idle');
+  const [imageProgress, setImageProgress] = useState(0);
+  const [videoStage, setVideoStage] = useState<UploadProgressStage>('idle');
+  const [videoProgress, setVideoProgress] = useState(0);
   const [error, setError] = useState('');
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [pendingVideoUri, setPendingVideoUri] = useState<string | null>(null);
+  const imageSuccessTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const videoSuccessTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const imageAbortRef = useRef<AbortController | null>(null);
+  const videoAbortRef = useRef<AbortController | null>(null);
   const textAlign = isRtl ? styles.rtl : styles.ltr;
+
+  const uploadingImages = imageStage === 'uploading' || imageStage === 'processing';
+  const uploadingVideo = videoStage === 'uploading' || videoStage === 'processing';
+  const isUploading = uploadingImages || uploadingVideo;
+
+  useEffect(() => {
+    onUploadingChange?.(isUploading);
+  }, [isUploading, onUploadingChange]);
+
+  const flashImageSuccess = () => {
+    setImageStage('success');
+    setImageProgress(1);
+    if (imageSuccessTimer.current) clearTimeout(imageSuccessTimer.current);
+    imageSuccessTimer.current = setTimeout(() => {
+      setImageStage('idle');
+      setImageProgress(0);
+    }, 1600);
+  };
+
+  const flashVideoSuccess = () => {
+    setVideoStage('success');
+    setVideoProgress(1);
+    if (videoSuccessTimer.current) clearTimeout(videoSuccessTimer.current);
+    videoSuccessTimer.current = setTimeout(() => {
+      setVideoStage('idle');
+      setVideoProgress(0);
+    }, 1600);
+  };
+
+  const cancelImageUpload = () => {
+    imageAbortRef.current?.abort();
+    imageAbortRef.current = null;
+    setImageStage('idle');
+    setImageProgress(0);
+  };
+
+  const cancelVideoUpload = () => {
+    videoAbortRef.current?.abort();
+    videoAbortRef.current = null;
+    setPendingVideoUri(null);
+    setVideoStage('idle');
+    setVideoProgress(0);
+  };
 
   const pickImages = async () => {
     if (disabled || uploadingImages || imageUrls.length >= MAX_IMAGES) return;
@@ -120,10 +171,17 @@ export function ListingAdMediaPicker({
     if (result.canceled) return;
 
     setError('');
-    setUploadingImages(true);
+    if (imageSuccessTimer.current) clearTimeout(imageSuccessTimer.current);
+    setImageProgress(0);
+    const controller = new AbortController();
+    imageAbortRef.current = controller;
+
     try {
+      const assets = result.assets.slice(0, MAX_IMAGES - imageUrls.length);
       const uploaded: string[] = [];
-      for (const asset of result.assets.slice(0, MAX_IMAGES - imageUrls.length)) {
+      for (let index = 0; index < assets.length; index += 1) {
+        const asset = assets[index];
+        if (!asset) continue;
         const mimeType = asset.mimeType || guessMimeType(asset.uri, 'image');
         const name = asset.fileName || `listing-${Date.now()}.jpg`;
         const media = await uploadAdMedia({
@@ -131,16 +189,27 @@ export function ListingAdMediaPicker({
           name,
           mimeType,
           size: asset.fileSize,
-          kind: 'image'
+          kind: 'image',
+          signal: controller.signal,
+          onStageChange: setImageStage,
+          onProgress: (ratio) => {
+            const overall = (index + ratio) / assets.length;
+            setImageProgress(overall);
+          }
         });
         uploaded.push(media.key);
         setPreviews((current) => ({ ...current, [media.key]: asset.uri }));
       }
       onImageUrlsChange([...imageUrls, ...uploaded]);
-    } catch {
-      setError(labels.uploadError);
+      flashImageSuccess();
+    } catch (caught) {
+      setImageStage('idle');
+      setImageProgress(0);
+      if (!(caught instanceof MediaUploadCancelledError)) {
+        setError(labels.uploadError);
+      }
     } finally {
-      setUploadingImages(false);
+      imageAbortRef.current = null;
     }
   };
 
@@ -162,24 +231,35 @@ export function ListingAdMediaPicker({
       return;
     }
 
+    if (videoSuccessTimer.current) clearTimeout(videoSuccessTimer.current);
     setPendingVideoUri(asset.uri);
-    setUploadingVideo(true);
+    setVideoProgress(0);
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
+
     try {
       const media = await uploadAdMedia({
         uri: asset.uri,
         name: asset.fileName || `listing-video-${Date.now()}.mp4`,
         mimeType: asset.mimeType || guessMimeType(asset.uri, 'video'),
         size: asset.fileSize,
-        kind: 'video'
+        kind: 'video',
+        signal: controller.signal,
+        onStageChange: setVideoStage,
+        onProgress: setVideoProgress
       });
       setPreviews((current) => ({ ...current, [media.key]: asset.uri }));
       onVideoUrlChange(media.key);
+      flashVideoSuccess();
     } catch (caught) {
       setPendingVideoUri(null);
+      setVideoStage('idle');
+      setVideoProgress(0);
+      if (caught instanceof MediaUploadCancelledError) return;
       const tooLarge = caught instanceof Error && caught.message === 'AD_FILE_TOO_LARGE';
       setError(tooLarge ? labels.videoTooLarge : labels.uploadError);
     } finally {
-      setUploadingVideo(false);
+      videoAbortRef.current = null;
     }
   };
 
@@ -192,16 +272,13 @@ export function ListingAdMediaPicker({
     <View style={styles.wrap}>
       <AppText style={[styles.sectionTitle, textAlign]}>{labels.images}</AppText>
       <View style={[styles.imageGrid, rowDirection(isRtl)]}>
-        {imageUrls.map((url, index) => (
-          <View key={`${url}-${index}`} style={styles.thumb}>
-            <View style={styles.thumbMedia} pointerEvents="none">
-              <MediaThumb reference={url} localUri={previews[url]} />
-            </View>
+        {imageUrls.map((url) => (
+          <View key={url} style={styles.thumb}>
+            <MediaThumb reference={url} localUri={previews[url]} />
             <Pressable
-              style={[styles.remove, insetEnd(isRtl, 4)]}
-              hitSlop={10}
-              onPress={() => onImageUrlsChange(imageUrls.filter((_, current) => current !== index))}
-              disabled={disabled}
+              style={[styles.removeThumb, insetEnd(isRtl, 6)]}
+              onPress={() => onImageUrlsChange(imageUrls.filter((item) => item !== url))}
+              disabled={disabled || uploadingImages}
               accessibilityLabel={labels.removeImage}
             >
               <Ionicons name="close" size={16} color="#fff" />
@@ -209,19 +286,37 @@ export function ListingAdMediaPicker({
           </View>
         ))}
         {imageUrls.length < MAX_IMAGES ? (
-          <Pressable style={styles.addTile} onPress={() => void pickImages()} disabled={disabled || uploadingImages}>
-            {uploadingImages ? (
-              <ActivityIndicator color={colors.brand} />
-            ) : (
-              <>
-                <Ionicons name="image-outline" size={28} color={colors.muted} />
-                <AppText style={styles.addText}>{labels.uploadTitle}</AppText>
-              </>
-            )}
+          <Pressable
+            style={[styles.addTile, imageUrls.length === 0 && styles.addTileEmpty]}
+            onPress={() => void pickImages()}
+            disabled={disabled || uploadingImages}
+          >
+            <View style={styles.addIconBadge}>
+              <Ionicons name="image-outline" size={imageUrls.length === 0 ? 28 : 22} color={colors.brandDark} />
+            </View>
+            <AppText style={styles.addText}>{labels.uploadTitle}</AppText>
+            {imageUrls.length === 0 ? (
+              <AppText style={[styles.addHint, textAlign]} numberOfLines={2}>
+                {labels.uploadHint}
+              </AppText>
+            ) : null}
           </Pressable>
         ) : null}
       </View>
-      <AppText style={[styles.hint, textAlign]}>{labels.uploadHint}</AppText>
+      {imageUrls.length > 0 ? <AppText style={[styles.hint, textAlign]}>{labels.uploadHint}</AppText> : null}
+      {imageStage !== 'idle' ? (
+        <View style={styles.progressWrap}>
+          <UploadProgressBar
+            stage={imageStage}
+            ratio={imageProgress}
+            uploadingLabel={labels.uploading}
+            processingLabel={labels.processing}
+            cancelLabel={labels.cancelUpload}
+            uploadedLabel={labels.uploaded}
+            onCancel={uploadingImages ? cancelImageUpload : undefined}
+          />
+        </View>
+      ) : null}
 
       <AppText style={[styles.sectionTitle, styles.videoTitle, textAlign]}>{labels.video}</AppText>
       {videoUrl || pendingVideoUri ? (
@@ -230,18 +325,13 @@ export function ListingAdMediaPicker({
             {videoUrl ? (
               <VideoPreview reference={videoUrl} localUri={previews[videoUrl] || pendingVideoUri || undefined} />
             ) : pendingVideoUri ? (
-              <Video
-                source={{ uri: pendingVideoUri }}
+              <VideoFramePreview
+                uri={pendingVideoUri}
                 style={styles.videoPlayer}
                 useNativeControls
                 resizeMode={ResizeMode.COVER}
                 shouldPlay={false}
               />
-            ) : null}
-            {uploadingVideo ? (
-              <View style={styles.videoUploading} pointerEvents="none">
-                <ActivityIndicator color="#fff" />
-              </View>
             ) : null}
           </View>
           <Pressable
@@ -256,17 +346,26 @@ export function ListingAdMediaPicker({
         </View>
       ) : (
         <Pressable style={styles.addTileWide} onPress={() => void pickVideo()} disabled={disabled || uploadingVideo}>
-          {uploadingVideo ? (
-            <ActivityIndicator color={colors.brand} />
-          ) : (
-            <>
-              <Ionicons name="videocam-outline" size={28} color={colors.muted} />
-              <AppText style={styles.addText}>{labels.videoTitle}</AppText>
-              <AppText style={styles.hint}>{labels.videoHint}</AppText>
-            </>
-          )}
+          <View style={styles.addIconBadge}>
+            <Ionicons name="videocam-outline" size={28} color={colors.brandDark} />
+          </View>
+          <AppText style={styles.addTextWide}>{labels.videoTitle}</AppText>
+          <AppText style={[styles.addHint, textAlign]}>{labels.videoHint}</AppText>
         </Pressable>
       )}
+      {videoStage !== 'idle' ? (
+        <View style={styles.progressWrap}>
+          <UploadProgressBar
+            stage={videoStage}
+            ratio={videoProgress}
+            uploadingLabel={labels.uploading}
+            processingLabel={labels.processing}
+            cancelLabel={labels.cancelUpload}
+            uploadedLabel={labels.uploaded}
+            onCancel={uploadingVideo ? cancelVideoUpload : undefined}
+          />
+        </View>
+      ) : null}
       {error ? <AppText style={[styles.error, textAlign]}>{error}</AppText> : null}
     </View>
   );
@@ -274,71 +373,102 @@ export function ListingAdMediaPicker({
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: 16 },
-  sectionTitle: { fontWeight: '800', color: colors.ink, marginBottom: 8 },
-  videoTitle: { marginTop: 12 },
+  sectionTitle: { fontWeight: '900', color: colors.ink, fontSize: 16, marginBottom: 10 },
+  videoTitle: { marginTop: 16 },
   hint: { color: colors.muted, fontSize: 12, marginTop: 6 },
+  progressWrap: { marginTop: 10 },
   imageGrid: { flexWrap: 'wrap', gap: 8 },
-  thumb: { width: 88, height: 88, borderRadius: radius.md, backgroundColor: '#eef2f7' },
-  thumbMedia: { ...StyleSheet.absoluteFillObject, borderRadius: radius.md, overflow: 'hidden' },
-  thumbImage: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  remove: {
-    position: 'absolute',
-    top: 4,
-    zIndex: 2,
-    elevation: 6,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.72)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  addTile: {
+  thumb: {
     width: 88,
     height: 88,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.line,
+    overflow: 'hidden',
+    backgroundColor: '#e2e8f0'
+  },
+  thumbImage: { width: '100%', height: '100%' },
+  removeThumb: {
+    position: 'absolute',
+    top: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 6,
-    backgroundColor: colors.surface
+    backgroundColor: 'rgba(15,23,42,0.72)'
+  },
+  addTile: {
+    width: 96,
+    height: 96,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.brand,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8
+  },
+  addTileEmpty: {
+    width: '100%',
+    height: undefined,
+    minHeight: 132,
+    paddingVertical: 20,
+    paddingHorizontal: 16
   },
   addTileWide: {
     borderRadius: radius.md,
-    borderWidth: 1,
+    borderWidth: 2,
     borderStyle: 'dashed',
-    borderColor: colors.line,
+    borderColor: colors.brand,
+    backgroundColor: colors.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 16,
-    backgroundColor: colors.surface,
-    gap: 4
+    gap: 8,
+    paddingVertical: 22,
+    paddingHorizontal: 16
   },
-  addText: { color: colors.muted, fontSize: 11, fontWeight: '700', textAlign: 'center', marginTop: 4 },
+  addIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#ffffff',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.brand
+  },
+  addText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.brandDark,
+    textAlign: 'center'
+  },
+  addTextWide: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.brandDark,
+    textAlign: 'center'
+  },
+  addHint: {
+    color: colors.ink,
+    opacity: 0.65,
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: 'center',
+    maxWidth: 280
+  },
   videoBlock: { gap: 8 },
   videoPreview: {
     height: 180,
     borderRadius: radius.md,
     overflow: 'hidden',
-    backgroundColor: '#111827'
+    backgroundColor: '#0f172a'
   },
-  removeVideo: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8
-  },
-  removeText: { color: colors.danger, fontWeight: '800' },
   videoPlayer: { width: '100%', height: '100%' },
-  videoUploading: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.35)'
-  },
-  error: { color: colors.danger, fontWeight: '700', marginTop: 8 },
-  rtl: { textAlign: 'right' },
-  ltr: { textAlign: 'left' }
+  removeVideo: { alignItems: 'center', gap: 6 },
+  removeText: { color: colors.danger, fontWeight: '700' },
+  error: { marginTop: 8, color: colors.danger, fontWeight: '700' },
+  rtl: { textAlign: 'right', writingDirection: 'rtl' },
+  ltr: { textAlign: 'left', writingDirection: 'ltr' }
 });

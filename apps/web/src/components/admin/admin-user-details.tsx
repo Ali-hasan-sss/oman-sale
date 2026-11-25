@@ -82,7 +82,7 @@ type AdminUserAdsResponse = {
 
 type AdsFilter = 'active' | 'deleted';
 
-const fallbackImage = '/icon.png';
+const fallbackImage = '/logo.png';
 const ADS_PAGE_SIZE = 20;
 
 export function AdminUserDetails({ userId }: { userId: string }) {
@@ -447,7 +447,7 @@ function AdCard({
           <StateBadge active={ad.isApproved} label={ad.isApproved ? labels.approved : labels.notApproved} />
           {ad.isSold ? <StateBadge active={false} label={labels.sold} /> : null}
           {promotion ? (
-            <span className="rounded-full px-3 py-1 text-xs font-bold text-white" style={{ backgroundColor: promotion.plan?.color || '#16a34a' }}>
+            <span className="rounded-full px-3 py-1 text-xs font-bold text-white" style={{ backgroundColor: promotion.plan?.color || '#168c4e' }}>
               {promotionLabel}
             </span>
           ) : null}

@@ -10,7 +10,12 @@ export function usePreservedScroll(key: string) {
   const savedY = useRef(initialY);
   const restorePending = useRef(initialY > 1);
   const contentOffset = useRef({ x: 0, y: initialY }).current;
+  // Only mask briefly while restoring — long opacity:0 hid home transitions (felt heavy / no animation).
   const [hidden, setHidden] = useState(initialY > 1);
+
+  const reveal = useCallback(() => {
+    setHidden(false);
+  }, []);
 
   const restore = useCallback(() => {
     if (!restorePending.current) return;
@@ -22,17 +27,20 @@ export function usePreservedScroll(key: string) {
   }, [restore]);
 
   useEffect(() => {
-    if (!restorePending.current) return;
-    const timers = [0, 32, 80, 160].map((delay) => setTimeout(restore, delay));
+    if (!restorePending.current) {
+      reveal();
+      return;
+    }
+    const timers = [0, 16, 48].map((delay) => setTimeout(restore, delay));
     const giveUp = setTimeout(() => {
       restorePending.current = false;
-      setHidden(false);
-    }, 700);
+      reveal();
+    }, 90);
     return () => {
       timers.forEach(clearTimeout);
       clearTimeout(giveUp);
     };
-  }, [restore]);
+  }, [restore, reveal]);
 
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -40,14 +48,14 @@ export function usePreservedScroll(key: string) {
       if (restorePending.current) {
         if (y + 24 >= savedY.current) {
           restorePending.current = false;
-          setHidden(false);
+          reveal();
         }
         return;
       }
       savedY.current = y;
       offsets.set(key, y);
     },
-    [key]
+    [key, reveal]
   );
 
   const onContentSizeChange = useCallback(

@@ -68,6 +68,12 @@ export class StoresController {
       .then((data) => res.json({ data }));
   }
 
+  remove(req: Request, res: Response) {
+    return storesService
+      .remove(getRequiredParam(req, 'id'), req.user!.id)
+      .then((data) => res.json({ data }));
+  }
+
   activatePaid(req: Request, res: Response) {
     return storesService
       .activatePaid(getRequiredParam(req, 'id'), req.user!.id, resolveLocale(req))

@@ -47,7 +47,7 @@ type ListingsResponse = {
   items: Listing[];
 };
 
-const placeholderImage = '/icon.png';
+const placeholderImage = '/logo.png';
 
 export function LatestListingsSection() {
   const { locale, localizedPath, m } = useI18n();
@@ -130,15 +130,15 @@ export function LatestListingsSection() {
                         return next;
                       });
                     }}
-                    className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 transition hover:scale-110 hover:bg-white"
+                    className="absolute end-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 transition hover:scale-110 hover:bg-white"
                   />
                   {isFeatured ? (
-                    <span className="absolute left-3 top-3 rounded-md bg-brand-500 px-3 py-1 text-xs font-bold text-white">
+                    <span className="absolute start-3 top-3 rounded-md bg-brand-500 px-3 py-1 text-xs font-bold text-white">
                       {listing.promotion?.plan?.badgeLabel ?? m.common.featured}
                     </span>
                   ) : null}
                   {category ? (
-                    <span className="absolute bottom-3 right-3 rounded-md bg-black/60 px-3 py-1 text-xs text-white backdrop-blur-sm">
+                    <span className="absolute bottom-3 end-3 rounded-md bg-black/60 px-3 py-1 text-xs text-white backdrop-blur-sm">
                       {category}
                     </span>
                   ) : null}
@@ -163,9 +163,9 @@ export function LatestListingsSection() {
                     </div>
                   ) : null}
                   <p className="mb-3 text-xl font-black text-brand-600">{formatPrice(listing.price, listing.currency)}</p>
-                  <div className="flex items-center gap-1 text-sm text-slate-500">
-                    <MapPin size={16} className="text-slate-400" />
-                    <span>{getListingLocationLabel(listing.city, listing.wilayah, listing.area, locale) || '-'}</span>
+                  <div className="flex min-w-0 items-center gap-1 text-sm text-slate-500">
+                    <MapPin size={16} className="shrink-0 text-slate-400" />
+                    <span className="truncate">{getListingLocationLabel(listing.city, listing.wilayah, listing.area, locale) || '-'}</span>
                   </div>
                 </div>
               </Link>

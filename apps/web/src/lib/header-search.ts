@@ -9,6 +9,9 @@ export type SearchSuggestion = {
   id: string;
   slug?: string;
   label: string;
+  imageUrl?: string | null;
+  icon?: string | null;
+  iconImageUrl?: string | null;
 };
 
 const localePrefixPattern = /^\/(ar|en)(?=\/|$)/;

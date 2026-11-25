@@ -2,44 +2,58 @@
 
 import { Play } from 'lucide-react';
 
+import { ListingVideoFrame } from '@/components/listings/listing-video-frame';
 import { resolveMediaUrl } from '@/lib/media-url';
-import { getListingCoverMedia, isListingVideo, type ListingMediaItem } from '@/lib/listing-media';
+import {
+  getListingCoverMedia,
+  getListingThumbnailMedia,
+  getListingVideoMedia,
+  isListingVideo,
+  type ListingMediaItem
+} from '@/lib/listing-media';
+
+/** Transparent brand mark used when an ad has no media. */
+export const LISTING_MEDIA_FALLBACK_SRC = '/logo.png';
 
 type ListingMediaCoverProps = {
   items?: ListingMediaItem[];
   alt: string;
-  fallbackSrc: string;
+  fallbackSrc?: string;
   className?: string;
   imageClassName?: string;
   showVideoBadge?: boolean;
   compact?: boolean;
+  /** Prefer eager for above-the-fold LCP covers; default lazy. */
+  priority?: boolean;
 };
 
 export function ListingMediaCover({
   items,
   alt,
-  fallbackSrc,
+  fallbackSrc = LISTING_MEDIA_FALLBACK_SRC,
   className = '',
   imageClassName = '',
   showVideoBadge = true,
-  compact = false
+  compact = false,
+  priority = false
 }: ListingMediaCoverProps) {
   const cover = getListingCoverMedia(items);
-  const src = cover ? resolveMediaUrl(cover.imageUrl) : fallbackSrc;
+  const video = getListingVideoMedia(items);
+  const photo = getListingThumbnailMedia(items);
   const hasMedia = Boolean(cover);
-  const isVideo = isListingVideo(cover);
+  const videoSrc = video ? resolveMediaUrl(video.imageUrl) : '';
+  const photoSrc = photo ? resolveMediaUrl(photo.imageUrl) : '';
+  const fallbackImageSrc = cover && !isListingVideo(cover) ? resolveMediaUrl(cover.imageUrl) : fallbackSrc;
 
-  if (isVideo && src) {
+  if (videoSrc) {
     return (
       <div className={`relative ${className}`}>
-        <video
-          src={src}
-          muted
-          playsInline
-          loop
+        <ListingVideoFrame
+          src={videoSrc}
+          poster={photoSrc || undefined}
           preload="metadata"
           className={imageClassName}
-          aria-label={alt}
+          ariaLabel={alt}
         />
         {showVideoBadge ? (
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
@@ -56,11 +70,15 @@ export function ListingMediaCover({
     );
   }
 
+  const src = photoSrc || fallbackImageSrc;
+
   return (
     <img
       src={src}
       alt={alt}
-      className={`${imageClassName} ${hasMedia ? 'object-cover' : 'object-contain p-8'}`}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding="async"
+      className={`${imageClassName} ${hasMedia ? 'object-cover' : 'object-contain bg-transparent p-8'}`}
     />
   );
 }

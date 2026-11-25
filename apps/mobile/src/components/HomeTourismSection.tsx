@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { AppText } from './AppText';
+import { LazyRemoteImage } from './LazyRemoteImage';
 import { LandmarkCard } from './vertex/LandmarkCard';
 import { OmanFlag } from './vertex/OmanFlag';
 import { SectionHeader } from './vertex/SectionHeader';
@@ -74,7 +75,7 @@ export function HomeTourismSection({ onDestinationPress }: { onDestinationPress?
                 onPress={() => onDestinationPress?.(destination.id)}
                 style={[styles.experience, { width: innerTile, height: 150 }]}
               >
-                <Image pointerEvents="none" source={{ uri: destination.imageUrl }} style={StyleSheet.absoluteFill} />
+                <LazyRemoteImage pointerEvents="none" uri={destination.imageUrl} style={StyleSheet.absoluteFill} />
                 <View pointerEvents="none" style={styles.experienceShade} />
                 <AppText pointerEvents="none" style={styles.experienceTitle} numberOfLines={1}>
                   {title}

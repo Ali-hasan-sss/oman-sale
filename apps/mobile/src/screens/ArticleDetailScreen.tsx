@@ -24,7 +24,7 @@ type ArticleDetailScreenProps = {
   onLoginRequired: () => void;
 };
 
-const COMMENT_COMPOSER_CLEARANCE = 72;
+const COMMENT_COMPOSER_CLEARANCE = 96;
 
 function stripHtml(value: string) {
   return value
@@ -49,7 +49,7 @@ export function ArticleDetailScreen({ slug, onLoginRequired }: ArticleDetailScre
   const text = t.articles;
   const user = useAuthStore((state) => state.user);
   const isLoggedIn = Boolean(user);
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const [article, setArticle] = useState<ArticleDetails | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -97,6 +97,7 @@ export function ArticleDetailScreen({ slug, onLoginRequired }: ArticleDetailScre
         showsVerticalScrollIndicator={false}
         disableKeyboardInset
         contentContainerStyle={{
+          paddingTop: scrollTopPadding,
           paddingBottom: scrollBottomPadding + COMMENT_COMPOSER_CLEARANCE
         }}
       >

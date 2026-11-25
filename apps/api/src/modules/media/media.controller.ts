@@ -34,9 +34,19 @@ export class MediaController {
   }
 
   async upload(req: Request, res: Response) {
-    res.status(201).json({
-      data: await mediaService.upload(req.file, req.query as unknown as UploadMediaQuery)
-    });
+    const userId = req.user!.id;
+    const job = await mediaService.enqueueUpload(req.file, req.query as unknown as UploadMediaQuery, userId);
+    res.status(202).json({ data: job });
+  }
+
+  async getUploadJobStatus(req: Request, res: Response) {
+    const jobId = String(req.params.jobId ?? '');
+    const userId = req.user!.id;
+    // Polling endpoint — never return 304/ETag caches of a previous queued status.
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.removeHeader('ETag');
+    res.status(200).json({ data: await mediaService.getUploadJobStatus(jobId, userId) });
   }
 }
 

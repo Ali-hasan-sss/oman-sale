@@ -1,12 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import { ResizeMode, Video } from 'expo-av';
+import { ResizeMode } from 'expo-av';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Linking,
-  Modal,
   Pressable,
   ScrollView,
   Share,
@@ -16,14 +14,17 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent
 } from 'react-native';
+import { AnimatedModal } from '../components/AnimatedModal';
 import { AppTextInput } from '../components/AppTextInput';
 import { AppText } from '../components/AppText';
 import { AvatarWithBanBadge } from '../components/AvatarWithBanBadge';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { HeroBannersSection } from '../components/HeroBannersSection';
+import { LazyRemoteImage } from '../components/LazyRemoteImage';
 import { ListingCard } from '../components/ListingCard';
 import { ListingCoverImage } from '../components/ListingCoverImage';
 import { ListingImageModal } from '../components/ListingImageModal';
+import { VideoFramePreview } from '../components/VideoFramePreview';
 import { ListingDetailSkeleton } from '../components/skeleton';
 import { formatListingDate, formatPrice, getCategoryName } from '../data';
 import { isVideoMedia, resolveDeviceMediaUrl } from '../lib/media-url';
@@ -41,7 +42,7 @@ import {
 } from '../services/listings.service';
 import { openConversationRequest } from '../services/chat.service';
 import { getCachedListing, setCachedListing } from '../lib/screen-data-cache';
-import { useAuthStore } from '../stores';
+import { useAuthStore, useListingsStore } from '../stores';
 import type { Listing } from '../types';
 import { colors, radius, shadow } from '../theme';
 
@@ -52,6 +53,7 @@ type ListingDetailScreenProps = {
   onOpenListing: (id: string) => void;
   onOpenChat: (conversationId: string) => void;
   onOpenStore?: (slug: string) => void;
+  onOpenSeller?: (sellerId: string) => void;
 };
 
 export function ListingDetailScreen({
@@ -60,12 +62,13 @@ export function ListingDetailScreen({
   onLoginRequired,
   onOpenListing,
   onOpenChat,
-  onOpenStore
+  onOpenStore,
+  onOpenSeller
 }: ListingDetailScreenProps) {
   const { locale, t, isRtl } = useI18n();
   const { width: pageWidth } = useWindowDimensions();
   const mediaPagerRef = useRef<FlatList<{ uri: string; isVideo: boolean }>>(null);
-  const { scrollBottomPadding } = useScreenInsets();
+  const { scrollTopPadding, scrollBottomPadding } = useScreenInsets();
   const accessToken = useAuthStore((state) => state.accessToken);
   const user = useAuthStore((state) => state.user);
 
@@ -121,13 +124,21 @@ export function ListingDetailScreen({
   }, [load]);
 
   useEffect(() => {
+    let cancelled = false;
     if (!accessToken) {
       setIsFavorited(false);
       return;
     }
     fetchFavoriteIds()
-      .then((ids) => setIsFavorited(ids.includes(listingId)))
-      .catch(() => setIsFavorited(false));
+      .then((ids) => {
+        if (!cancelled) setIsFavorited(ids.includes(listingId));
+      })
+      .catch(() => {
+        if (!cancelled) setIsFavorited(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accessToken, listingId]);
 
   const gallery = useMemo(() => {
@@ -164,17 +175,34 @@ export function ListingDetailScreen({
       onLoginRequired();
       return;
     }
+    if (isTogglingFavorite) return;
+
+    const previousFavorited = isFavorited;
+    const nextValue = !previousFavorited;
+    const snapshot = listing;
+
+    setIsFavorited(nextValue);
     setIsTogglingFavorite(true);
+
+    if (!nextValue) {
+      useListingsStore.getState().removeFavoriteLocally(listingId);
+    } else if (snapshot) {
+      useListingsStore.getState().restoreFavoriteLocally(snapshot);
+    }
+
     try {
-      if (isFavorited) {
-        await removeFavoriteRequest(listingId);
-        setIsFavorited(false);
-      } else {
+      if (nextValue) {
         await toggleFavoriteRequest(listingId);
-        setIsFavorited(true);
+      } else {
+        await removeFavoriteRequest(listingId);
       }
     } catch {
-      /* ignore */
+      setIsFavorited(previousFavorited);
+      if (!nextValue && snapshot) {
+        useListingsStore.getState().restoreFavoriteLocally(snapshot);
+      } else if (nextValue) {
+        useListingsStore.getState().removeFavoriteLocally(listingId);
+      }
     } finally {
       setIsTogglingFavorite(false);
     }
@@ -280,7 +308,7 @@ export function ListingDetailScreen({
   return (
     <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={[styles.scroll, { paddingBottom: scrollBottomPadding }]}
+        contentContainerStyle={[styles.scroll, { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding }]}
         directionalLockEnabled
         showsVerticalScrollIndicator={false}
       >
@@ -299,47 +327,62 @@ export function ListingDetailScreen({
               style={styles.heroPager}
               keyExtractor={(item, index) => `${item.uri}-${index}`}
               getItemLayout={(_, index) => ({ length: pageWidth, offset: pageWidth * index, index })}
+              initialNumToRender={1}
+              windowSize={3}
+              maxToRenderPerBatch={2}
+              removeClippedSubviews
               extraData={`${activeImage}-${videoPlaying}`}
               onMomentumScrollEnd={onMediaSwipeEnd}
               onScrollToIndexFailed={() => undefined}
               renderItem={({ item, index }) =>
                 item.isVideo ? (
                   <View style={[styles.heroVideo, { width: pageWidth }]}>
-                    <Video
-                      pointerEvents="none"
-                      source={{ uri: item.uri }}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode={ResizeMode.CONTAIN}
-                      shouldPlay={videoPlaying && index === activeImage}
-                      isLooping={false}
-                    />
+                    {Math.abs(index - activeImage) <= 1 ? (
+                      <VideoFramePreview
+                        uri={item.uri}
+                        style={StyleSheet.absoluteFill}
+                        resizeMode={ResizeMode.CONTAIN}
+                        shouldPlay={videoPlaying && index === activeImage}
+                        isLooping={false}
+                        pointerEvents="none"
+                      />
+                    ) : null}
                     <Pressable style={styles.videoPlay} onPress={() => setVideoPlaying((playing) => !playing)}>
                       <Ionicons name={videoPlaying && index === activeImage ? 'pause' : 'play'} size={28} color="#fff" />
                     </Pressable>
                   </View>
                 ) : (
                   <Pressable style={{ width: pageWidth, height: '100%' }} onPress={() => setGalleryOpen(true)}>
-                    <Image source={{ uri: item.uri }} style={styles.heroImage} />
+                    <LazyRemoteImage uri={item.uri} priority={index === activeImage} style={styles.heroImage} />
                   </Pressable>
                 )
               }
             />
           )}
-          <View style={[styles.heroActions, rowDirection(isRtl), insetEnd(isRtl, 12)]}>
-            <Pressable style={styles.heroActionBtn} onPress={() => void shareListing()}>
-              <Ionicons name="share-social-outline" size={20} color={colors.ink} />
-            </Pressable>
-            <Pressable style={styles.heroActionBtn} onPress={toggleFavorite} disabled={isTogglingFavorite}>
-              {isTogglingFavorite ? (
-                <ActivityIndicator size="small" color={colors.brand} />
-              ) : (
+          <View style={styles.heroActionsLayer} pointerEvents="box-none">
+            <View style={[styles.heroActions, rowDirection(isRtl), insetEnd(isRtl, 12)]}>
+              <Pressable
+                style={styles.heroActionBtn}
+                onPress={() => void shareListing()}
+                hitSlop={10}
+                accessibilityRole="button"
+              >
+                <Ionicons name="share-social-outline" size={20} color={colors.ink} />
+              </Pressable>
+              <Pressable
+                style={styles.heroActionBtn}
+                onPress={() => void toggleFavorite()}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isFavorited }}
+              >
                 <Ionicons
                   name={isFavorited ? 'heart' : 'heart-outline'}
-                  size={20}
+                  size={22}
                   color={isFavorited ? colors.danger : colors.ink}
                 />
-              )}
-            </Pressable>
+              </Pressable>
+            </View>
           </View>
           {gallery.length > 1 ? (
             <View style={[styles.imageCountBadge, rowDirection(isRtl), insetEnd(isRtl, 14)]}>
@@ -365,10 +408,13 @@ export function ListingDetailScreen({
               >
                 {item.isVideo ? (
                   <View style={styles.videoThumb}>
-                    <Ionicons name="videocam" size={22} color="#fff" />
+                    <VideoFramePreview uri={item.uri} style={StyleSheet.absoluteFill} />
+                    <View style={styles.videoThumbBadge}>
+                      <Ionicons name="play" size={14} color="#fff" />
+                    </View>
                   </View>
                 ) : (
-                  <Image source={{ uri: item.uri }} style={styles.thumbImage} />
+                  <LazyRemoteImage uri={item.uri} style={styles.thumbImage} />
                 )}
               </Pressable>
             ))}
@@ -458,17 +504,35 @@ export function ListingDetailScreen({
                 </AppText>
               </View>
             </Pressable>
+          ) : listing.user?.id && onOpenSeller ? (
+            <Pressable
+              style={[styles.sellerRow, rowDirection(isRtl), styles.sellerRowLink]}
+              onPress={() => onOpenSeller(listing.user!.id)}
+            >
+              <AvatarWithBanBadge
+                uri={listing.user.avatar}
+                fallbackLabel={listing.user.fullName}
+                size={56}
+                isBlocked={listing.user.isBlocked}
+                badgeLabel={listing.user.isBlocked ? t.profile.accountBlocked : undefined}
+              />
+              <View style={styles.sellerBody}>
+                <View style={[styles.sellerNameRow, rowDirection(contentRtl)]}>
+                  <AppText style={[styles.sellerName, contentRtl ? styles.textRtl : styles.textLtr, styles.sellerNameFlex]}>
+                    {listing.user.fullName ?? '-'}
+                  </AppText>
+                  {listing.trustBadgeApproved ? <VerifiedBadge /> : null}
+                </View>
+                <AppText style={[styles.sellerMeta, contentRtl ? styles.textRtl : styles.textLtr]}>
+                  {`${text.memberSince} ${memberYear}`}
+                </AppText>
+              </View>
+            </Pressable>
           ) : (
             <View style={[styles.sellerRow, rowDirection(isRtl)]}>
               <AvatarWithBanBadge
-                uri={listing.store?.logoUrl ?? listing.user?.avatar}
-                fallbackLabel={
-                  listing.store
-                    ? locale === 'en'
-                      ? listing.store.nameEn
-                      : listing.store.nameAr
-                    : listing.user?.fullName
-                }
+                uri={listing.user?.avatar}
+                fallbackLabel={listing.user?.fullName}
                 size={56}
                 isBlocked={listing.user?.isBlocked}
                 badgeLabel={listing.user?.isBlocked ? t.profile.accountBlocked : undefined}
@@ -476,16 +540,12 @@ export function ListingDetailScreen({
               <View style={styles.sellerBody}>
                 <View style={[styles.sellerNameRow, rowDirection(contentRtl)]}>
                   <AppText style={[styles.sellerName, contentRtl ? styles.textRtl : styles.textLtr, styles.sellerNameFlex]}>
-                    {listing.store
-                      ? locale === 'en'
-                        ? listing.store.nameEn
-                        : listing.store.nameAr
-                      : listing.user?.fullName ?? '-'}
+                    {listing.user?.fullName ?? '-'}
                   </AppText>
                   {listing.trustBadgeApproved ? <VerifiedBadge /> : null}
                 </View>
                 <AppText style={[styles.sellerMeta, contentRtl ? styles.textRtl : styles.textLtr]}>
-                  {listing.store ? text.storeListing : `${text.memberSince} ${memberYear}`}
+                  {`${text.memberSince} ${memberYear}`}
                 </AppText>
               </View>
             </View>
@@ -572,39 +632,37 @@ export function ListingDetailScreen({
         }}
       />
 
-      <Modal visible={reportOpen} transparent animationType="fade" onRequestClose={() => setReportOpen(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <AppText style={[styles.modalTitle, contentRtl ? styles.textRtl : styles.textLtr]}>{text.reportTitle}</AppText>
-            {reportSuccess ? <AppText style={styles.reportSuccess}>{reportSuccess}</AppText> : null}
-            {reportError ? <AppText style={styles.reportInlineError}>{reportError}</AppText> : null}
-            <AppTextInput
-              value={reportReason}
-              onChangeText={setReportReason}
-              placeholder={text.reportPlaceholder}
-              placeholderTextColor={colors.muted}
-              multiline
-              style={[styles.reportInput, contentRtl ? styles.textRtl : styles.textLtr]}
-            />
-            <View style={[styles.modalActions, rowDirection(isRtl)]}>
-              <Pressable
-                style={[styles.primaryBtn, styles.modalPrimaryBtn, rowDirection(isRtl), isSubmittingReport && styles.btnDisabled]}
-                onPress={submitReport}
-                disabled={isSubmittingReport}
-              >
-                {isSubmittingReport ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <AppText style={styles.primaryBtnText}>{text.reportSubmit}</AppText>
-                )}
-              </Pressable>
-              <Pressable style={[styles.outlineBtn, rowDirection(isRtl)]} onPress={() => setReportOpen(false)}>
-                <AppText style={styles.outlineBtnText}>{text.reportCancel}</AppText>
-              </Pressable>
-            </View>
+      <AnimatedModal visible={reportOpen} onRequestClose={() => setReportOpen(false)}>
+        <View style={styles.modalCard}>
+          <AppText style={[styles.modalTitle, contentRtl ? styles.textRtl : styles.textLtr]}>{text.reportTitle}</AppText>
+          {reportSuccess ? <AppText style={styles.reportSuccess}>{reportSuccess}</AppText> : null}
+          {reportError ? <AppText style={styles.reportInlineError}>{reportError}</AppText> : null}
+          <AppTextInput
+            value={reportReason}
+            onChangeText={setReportReason}
+            placeholder={text.reportPlaceholder}
+            placeholderTextColor={colors.muted}
+            multiline
+            style={[styles.reportInput, contentRtl ? styles.textRtl : styles.textLtr]}
+          />
+          <View style={[styles.modalActions, rowDirection(isRtl)]}>
+            <Pressable
+              style={[styles.primaryBtn, styles.modalPrimaryBtn, rowDirection(isRtl), isSubmittingReport && styles.btnDisabled]}
+              onPress={submitReport}
+              disabled={isSubmittingReport}
+            >
+              {isSubmittingReport ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <AppText style={styles.primaryBtnText}>{text.reportSubmit}</AppText>
+              )}
+            </Pressable>
+            <Pressable style={[styles.outlineBtn, rowDirection(isRtl)]} onPress={() => setReportOpen(false)}>
+              <AppText style={styles.outlineBtnText}>{text.reportCancel}</AppText>
+            </Pressable>
           </View>
         </View>
-      </Modal>
+      </AnimatedModal>
     </View>
   );
 }
@@ -668,20 +726,23 @@ const styles = StyleSheet.create({
   heroPager: {
     height: 280
   },
+  heroActionsLayer: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 30,
+    elevation: 30
+  },
   heroActions: {
     position: 'absolute',
     top: 12,
-    zIndex: 2,
-    elevation: 4,
     gap: 8
   },
   heroActionBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(255,255,255,0.96)',
     ...shadow
   },
   heroMedia: {
@@ -713,9 +774,22 @@ const styles = StyleSheet.create({
   videoThumb: {
     width: '100%',
     height: '100%',
+    overflow: 'hidden',
+    backgroundColor: '#111827'
+  },
+  videoThumbBadge: {
+    position: 'absolute',
+    top: '50%',
+    left: '50%',
+    marginTop: -12,
+    marginLeft: -12,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#111827'
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    paddingLeft: 1
   },
   heroPlaceholder: {
     flex: 1,

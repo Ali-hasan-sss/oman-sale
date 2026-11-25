@@ -13,6 +13,7 @@ import {
   getEffectiveCategoryId,
   getSubcategoryViewState,
   isCategoryUnderSlug,
+  isModelYearCategoryFilter,
   MODEL_YEAR_MAX,
   MODEL_YEAR_MIN,
   PASSENGER_CARS_SLUG,
@@ -156,7 +157,7 @@ const listingsPageMessages = {
   }
 };
 
-const fallbackImage = '/icon.png';
+const fallbackImage = '/logo.png';
 
 export function AllListingsPage({ categorySlug }: { categorySlug?: string } = {}) {
   const { dir, locale, localizedPath } = useI18n();
@@ -534,11 +535,8 @@ export function AllListingsPage({ categorySlug }: { categorySlug?: string } = {}
 
   const modelYearSlider = (
     <div>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-gray-700">
-        <span>{pageMessages.modelYearRange}</span>
-        <span dir="ltr">
-          {minModelYear} - {maxModelYear}
-        </span>
+      <div className="mb-2 flex justify-end text-sm font-bold text-gray-700" dir="ltr">
+        {minModelYear} - {maxModelYear}
       </div>
       <div className="relative h-10">
         <div className="absolute left-0 right-0 top-1/2 h-2 -translate-y-1/2 rounded-full bg-gray-200" />
@@ -661,19 +659,21 @@ export function AllListingsPage({ categorySlug }: { categorySlug?: string } = {}
 
   const secondaryFilterContent = (
     <>
-      {categoryFilters.map((filter) => (
-        <FilterSection key={filter.id} title={filter.title}>
-          {filter.options.map((option) => (
-            <FilterChip
-              key={option.id}
-              active={selectedFilterOptionIds.includes(option.id)}
-              onClick={() => toggleFilterOption(filter, option.id)}
-            >
-              {option.label}
-            </FilterChip>
-          ))}
-        </FilterSection>
-      ))}
+      {categoryFilters
+        .filter((filter) => !(isPassengerCarsCategory && isModelYearCategoryFilter(filter)))
+        .map((filter) => (
+          <FilterSection key={filter.id} title={filter.title}>
+            {filter.options.map((option) => (
+              <FilterChip
+                key={option.id}
+                active={selectedFilterOptionIds.includes(option.id)}
+                onClick={() => toggleFilterOption(filter, option.id)}
+              >
+                {option.label}
+              </FilterChip>
+            ))}
+          </FilterSection>
+        ))}
 
       {isPassengerCarsCategory ? (
         <FilterSection title={pageMessages.modelYearRange}>{modelYearSlider}</FilterSection>
@@ -908,15 +908,15 @@ function ListingCard({
           adId={listing.id}
           initialFavorited={isFavorited}
           onChange={onFavoriteChange}
-          className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 transition-all hover:scale-110 hover:bg-white"
+          className="absolute end-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 transition-all hover:scale-110 hover:bg-white"
         />
         {isFeatured ? (
-          <span className="absolute left-3 top-3 rounded-md bg-green-500 px-3 py-1 text-xs font-bold text-white">
+          <span className="absolute start-3 top-3 rounded-md bg-green-500 px-3 py-1 text-xs font-bold text-white">
             {badgeLabel}
           </span>
         ) : null}
         {categoryName ? (
-          <span className="absolute bottom-3 right-3 rounded-md bg-black/60 px-3 py-1 text-xs text-white backdrop-blur-sm">
+          <span className="absolute bottom-3 end-3 rounded-md bg-black/60 px-3 py-1 text-xs text-white backdrop-blur-sm">
             {categoryName}
           </span>
         ) : null}
@@ -942,9 +942,9 @@ function ListingCard({
         <div className="mb-3 flex items-center justify-between">
           <p className="text-xl font-bold text-green-600">{formatPrice(listing.price, listing.currency)}</p>
         </div>
-        <div className="flex items-center gap-1 text-sm text-gray-500">
-          <MapPin size={16} className="text-gray-400" />
-          <span>{getListingLocationLabel(listing.city, listing.wilayah, listing.area, locale) || '-'}</span>
+        <div className="flex min-w-0 items-center gap-1 text-sm text-gray-500">
+          <MapPin size={16} className="shrink-0 text-gray-400" />
+          <span className="truncate">{getListingLocationLabel(listing.city, listing.wilayah, listing.area, locale) || '-'}</span>
         </div>
       </div>
     </Link>
@@ -964,7 +964,7 @@ function CategoryFilterChip({
 }) {
   const activeTopClass = active ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200';
   const activeSidebarClass = active
-    ? 'border-blue-600 bg-blue-50 text-blue-700'
+    ? 'border-brand-600 bg-brand-50 text-brand-800'
     : 'border-gray-300 bg-white text-gray-700 hover:border-blue-500';
 
   return (
@@ -1012,7 +1012,7 @@ function FilterChip({ active, children, onClick }: { active: boolean; children: 
       onClick={onClick}
       className={`rounded-full border px-3 py-1.5 text-sm transition ${
         active
-          ? 'border-blue-600 bg-blue-50 text-blue-700'
+          ? 'border-brand-600 bg-brand-50 text-brand-800'
           : 'border-gray-300 bg-white text-gray-700 hover:border-blue-500'
       }`}
     >

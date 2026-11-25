@@ -15,7 +15,9 @@ import { signAccessToken, signRefreshToken } from '../../shared/utils/tokens';
 import { forceDisconnectUserSockets } from '../../config/socket';
 import { authRepository } from '../auth/auth.repository';
 import type { AuthTokens } from '../auth/auth.types';
-import { resolveUserMedia } from '../../shared/utils/resolve-entity-media';
+import { resolveAdsMedia, resolveUserMedia } from '../../shared/utils/resolve-entity-media';
+import { mapTrustBadgePublic } from '../../shared/trust-badge/trust-badge.utils';
+import type { ListAdsQuery } from '../ads/ads.validation';
 import { usersRepository } from './users.repository';
 import type {
   ChangePasswordDto,
@@ -31,6 +33,29 @@ export class UsersService {
     const user = await usersRepository.findById(userId);
     if (!user) throw new ApiError(404, 'User not found');
     return resolveUserMedia(user);
+  }
+
+  async getPublicSeller(userId: string) {
+    const user = await usersRepository.findPublicSellerById(userId);
+    if (!user) throw new ApiError(404, 'Seller not found');
+
+    const { _count, ...profile } = user;
+    return resolveUserMedia({
+      ...profile,
+      ...mapTrustBadgePublic(profile.trustBadgeStatus),
+      listingsCount: _count.ads
+    });
+  }
+
+  async listPublicSellerAds(userId: string, query: ListAdsQuery) {
+    const user = await usersRepository.findPublicSellerById(userId);
+    if (!user) throw new ApiError(404, 'Seller not found');
+
+    const result = await usersRepository.listPublicAds(userId, query);
+    return {
+      ...result,
+      items: resolveAdsMedia(result.items)
+    };
   }
 
   list() {

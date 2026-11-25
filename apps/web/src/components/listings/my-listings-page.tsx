@@ -690,7 +690,7 @@ function PromoteListingModal({
                 >
                   <div className="mb-1 flex items-center justify-between gap-3">
                     <span className="font-black">{locale === 'en' ? plan.nameEn : plan.nameAr}</span>
-                    <span className="h-4 w-4 rounded-full" style={{ backgroundColor: plan.color || '#16a34a' }} />
+                    <span className="h-4 w-4 rounded-full" style={{ backgroundColor: plan.color || '#168c4e' }} />
                   </div>
                   <p className="text-sm text-gray-500">{locale === 'en' ? plan.descriptionEn : plan.descriptionAr}</p>
                   <div className="mt-2">

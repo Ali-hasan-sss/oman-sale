@@ -219,7 +219,7 @@ export function PricingPage() {
                         {plan.badgeLabel ? (
                           <span
                             className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
-                            style={{ backgroundColor: plan.color || '#16a34a' }}
+                            style={{ backgroundColor: plan.color || '#168c4e' }}
                           >
                             {plan.badgeLabel}
                           </span>

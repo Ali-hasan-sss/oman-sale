@@ -17,6 +17,7 @@ import { SiteFooter } from '@/components/home/site-footer';
 import { UserSiteHeader } from '@/components/navigation/user-site-header';
 import { api } from '@/lib/api';
 import { ApiErrorCodes, getApiErrorCode, resolveApiErrorMessage } from '@/lib/api-errors';
+import { buildLoginPathWithReturn, resolvePostLoginPath } from '@/lib/auth-return-url';
 import { signInWithGooglePopup } from '@/lib/google-auth';
 import { getAuthMessages, useI18n } from '@/lib/i18n';
 import { syncCurrentUser } from '@/lib/sync-current-user';
@@ -45,6 +46,11 @@ const buildErrorMessages = (errors: {
   EMAIL_VERIFICATION_REQUIRED: errors.EMAIL_VERIFICATION_REQUIRED,
   RATE_LIMITED: errors.RATE_LIMITED
 });
+
+function readReturnUrlParam() {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('returnUrl');
+}
 
 export function UserAuthPage({ mode }: UserAuthPageProps) {
   const router = useRouter();
@@ -91,11 +97,11 @@ export function UserAuthPage({ mode }: UserAuthPageProps) {
     const user = (await syncCurrentUser(session.tokens.accessToken)) ?? session.user;
 
     if (user.profileCompleted === false) {
-      router.push(localizedPath('/complete-profile'));
+      router.push(buildLoginPathWithReturn(localizedPath('/complete-profile'), readReturnUrlParam()));
       return;
     }
 
-    router.push(localizedPath('/'));
+    router.push(resolvePostLoginPath(localizedPath, readReturnUrlParam(), '/'));
   };
 
   const completeSession = async (session: UserAuthSession) => {
@@ -141,7 +147,11 @@ export function UserAuthPage({ mode }: UserAuthPageProps) {
         setSession({ accessToken: session.tokens.accessToken, user: session.user });
         notifyAuthChanged();
         const user = (await syncCurrentUser(session.tokens.accessToken)) ?? session.user;
-        router.push(user.profileCompleted === false ? localizedPath('/complete-profile') : localizedPath('/'));
+        router.push(
+          user.profileCompleted === false
+            ? buildLoginPathWithReturn(localizedPath('/complete-profile'), readReturnUrlParam())
+            : resolvePostLoginPath(localizedPath, readReturnUrlParam(), '/')
+        );
       }
     } catch (loginError) {
       if (
@@ -519,7 +529,10 @@ export function UserAuthPage({ mode }: UserAuthPageProps) {
                 />
                 {renderRegisterStep()}
                 <div className="mt-6 text-center">
-                  <Link href={localizedPath('/login')} className="text-sm text-gray-600">
+                  <Link
+                    href={buildLoginPathWithReturn(localizedPath('/login'), readReturnUrlParam())}
+                    className="text-sm text-gray-600"
+                  >
                     {authMessages.hasAccount}{' '}
                     <span className="font-bold text-green-600 hover:text-green-700">{authMessages.loginNow}</span>
                   </Link>
@@ -554,7 +567,7 @@ export function UserAuthPage({ mode }: UserAuthPageProps) {
                   />
                 </div>
 
-                <div className="mb-6 flex items-center justify-between">
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
                       checked={rememberMe}
@@ -580,7 +593,10 @@ export function UserAuthPage({ mode }: UserAuthPageProps) {
                 </button>
 
                 <div className="text-center">
-                  <Link href={localizedPath('/register')} className="text-sm text-gray-600">
+                  <Link
+                    href={buildLoginPathWithReturn(localizedPath('/register'), readReturnUrlParam())}
+                    className="text-sm text-gray-600"
+                  >
                     {authMessages.noAccount}{' '}
                     <span className="font-bold text-green-600 hover:text-green-700">{authMessages.registerNow}</span>
                   </Link>

@@ -41,7 +41,7 @@ const resizeTextarea = (element: HTMLTextAreaElement | null, maxHeight = 120) =>
 
 export function ArticleComments({ articleId, className = '' }: ArticleCommentsProps) {
   const router = useRouter();
-  const { locale, localizedPath, m } = useI18n();
+  const { dir, locale, localizedPath, m } = useI18n();
   const [comments, setComments] = useState<Comment[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -216,7 +216,10 @@ export function ArticleComments({ articleId, className = '' }: ArticleCommentsPr
             aria-label={m.articles.commentSubmit}
             className="flex min-h-[48px] w-[52px] shrink-0 items-center justify-center self-stretch border-s border-slate-200 bg-brand-600 text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:w-auto sm:gap-2 sm:px-4"
           >
-            <Send size={18} className={submitting ? 'animate-pulse' : ''} />
+            <Send
+              size={18}
+              className={[submitting ? 'animate-pulse' : '', dir === 'rtl' ? '-scale-x-100' : ''].filter(Boolean).join(' ')}
+            />
             <span className="hidden text-sm font-bold sm:inline">
               {submitting ? m.articles.commentSubmitting : m.articles.commentSubmit}
             </span>

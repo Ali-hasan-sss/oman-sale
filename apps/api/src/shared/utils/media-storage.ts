@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import dns from 'node:dns';
-import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import https from 'node:https';
 import path from 'node:path';
+import { createReadStream } from 'node:fs';
+import type { Readable } from 'node:stream';
 
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
-import type { Readable } from 'node:stream';
 
 import { env } from '../../config/env';
 import { getMediaKey, resolveMediaUrl, toMediaReference } from './media-reference';
@@ -15,11 +16,19 @@ import { getMediaKey, resolveMediaUrl, toMediaReference } from './media-referenc
 export type MediaFolder = 'ads' | 'stores' | 'profiles' | 'chat' | 'banners' | 'hero' | 'tourism' | 'articles' | 'categories' | 'general' | 'verification';
 
 export type UploadInput = {
-  buffer: Buffer;
+  buffer?: Buffer;
+  /** Prefer streaming from disk for large media — avoids Buffer PutObject stalls. */
+  filePath?: string;
   fileName: string;
   contentType: string;
   folder: MediaFolder;
+  size?: number;
+  onProgress?: (ratio: number) => void;
 };
+
+const MULTIPART_THRESHOLD_BYTES = 1 * 1024 * 1024;
+/** Cap stalled S3 transfers so local fallback can take over in development. */
+const UPLOAD_REQUEST_TIMEOUT_MS = 90_000;
 
 export type UploadResult = {
   key: string;
@@ -74,8 +83,16 @@ export class LocalMediaStorage implements MediaStorage {
     const objectKey = buildObjectKey(input.folder, input.fileName, input.contentType);
     const diskPath = path.join(localUploadsRoot, objectKey);
     await fs.mkdir(path.dirname(diskPath), { recursive: true });
-    await fs.writeFile(diskPath, input.buffer);
 
+    if (input.filePath) {
+      await fs.copyFile(input.filePath, diskPath);
+    } else if (input.buffer) {
+      await fs.writeFile(diskPath, input.buffer);
+    } else {
+      throw new Error('Upload requires buffer or filePath');
+    }
+
+    input.onProgress?.(1);
     const reference = toMediaReference(objectKey);
 
     return {
@@ -118,8 +135,34 @@ export class LocalMediaStorage implements MediaStorage {
   }
 }
 
+class AsyncSemaphore {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+
+  constructor(private readonly limit: number) {}
+
+  async acquire() {
+    while (this.active >= this.limit) {
+      await new Promise<void>((resolve) => this.waiters.push(resolve));
+    }
+    this.active += 1;
+  }
+
+  release() {
+    this.active = Math.max(0, this.active - 1);
+    const next = this.waiters.shift();
+    if (next) next();
+  }
+}
+
+function isRetryableS3Error(error: unknown) {
+  const name = typeof error === 'object' && error && 'name' in error ? String((error as { name?: string }).name) : '';
+  return name === 'TimeoutError' || name === 'AbortError' || name === 'NetworkingError' || name === 'ECONNRESET';
+}
+
 export class S3MediaStorage implements MediaStorage {
   private client: S3Client;
+  private readonly readLimiter = new AsyncSemaphore(64);
 
   constructor() {
     if (!env.AWS_REGION || !env.AWS_S3_BUCKET || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) {
@@ -129,15 +172,25 @@ export class S3MediaStorage implements MediaStorage {
     dns.setDefaultResultOrder('ipv4first');
     this.client = new S3Client({
       region: env.AWS_REGION,
+      // Avoid stacking multi-minute retries on already-hung large uploads.
+      maxAttempts: env.NODE_ENV === 'production' ? 3 : 1,
       credentials: {
         accessKeyId: env.AWS_ACCESS_KEY_ID,
         secretAccessKey: env.AWS_SECRET_ACCESS_KEY
       },
       requestHandler: new NodeHttpHandler({
-        connectionTimeout: 10_000,
+        // Wait longer under bursty homepage image loads instead of failing fast.
+        connectionTimeout: 30_000,
+        // Cap hung PutObject/multipart parts (local→us-east-1 was stalling forever).
+        requestTimeout: UPLOAD_REQUEST_TIMEOUT_MS,
+        throwOnRequestTimeout: true,
         httpsAgent: new https.Agent({
           keepAlive: true,
-          maxSockets: 200,
+          keepAliveMsecs: 30_000,
+          maxSockets: 250,
+          maxFreeSockets: 64,
+          scheduling: 'lifo',
+          timeout: 120_000,
           lookup: (hostname, options, callback) => {
             dns.lookup(hostname, { ...options, family: 4 }, callback);
           }
@@ -149,16 +202,65 @@ export class S3MediaStorage implements MediaStorage {
   async upload(input: UploadInput): Promise<UploadResult> {
     const objectKey = buildObjectKey(input.folder, input.fileName, input.contentType);
     const reference = toMediaReference(objectKey);
+    const bodySize = input.size ?? input.buffer?.byteLength ?? 0;
+    const useMultipart = Boolean(input.filePath) || bodySize >= MULTIPART_THRESHOLD_BYTES;
 
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: env.AWS_S3_BUCKET!,
-        Key: objectKey,
-        Body: input.buffer,
-        ContentType: input.contentType,
-        CacheControl: 'public, max-age=31536000, immutable'
-      })
-    );
+    const body = input.filePath
+      ? createReadStream(input.filePath)
+      : input.buffer;
+    if (!body) {
+      throw new Error('Upload requires buffer or filePath');
+    }
+
+    if (!useMultipart && input.buffer) {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: env.AWS_S3_BUCKET!,
+          Key: objectKey,
+          Body: input.buffer,
+          ContentType: input.contentType,
+          CacheControl: 'public, max-age=31536000, immutable'
+        }),
+        { abortSignal: AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS) }
+      );
+      input.onProgress?.(1);
+    } else {
+      const upload = new Upload({
+        client: this.client,
+        params: {
+          Bucket: env.AWS_S3_BUCKET!,
+          Key: objectKey,
+          Body: body,
+          ContentType: input.contentType,
+          CacheControl: 'public, max-age=31536000, immutable'
+        },
+        queueSize: 3,
+        partSize: 5 * 1024 * 1024,
+        leavePartsOnError: false
+      });
+
+      upload.on('httpUploadProgress', (progress) => {
+        if (!progress.total || progress.total <= 0) {
+          if (bodySize > 0 && typeof progress.loaded === 'number') {
+            input.onProgress?.(Math.min(0.99, progress.loaded / bodySize));
+          }
+          return;
+        }
+        input.onProgress?.(Math.min(0.99, (progress.loaded ?? 0) / progress.total));
+      });
+
+      const abort = AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS);
+      const onAbort = () => {
+        void upload.abort();
+      };
+      abort.addEventListener('abort', onAbort, { once: true });
+      try {
+        await upload.done();
+      } finally {
+        abort.removeEventListener('abort', onAbort);
+      }
+      input.onProgress?.(1);
+    }
 
     return {
       key: reference,
@@ -168,41 +270,81 @@ export class S3MediaStorage implements MediaStorage {
   }
 
   async read(objectKey: string): Promise<MediaObjectStream> {
-    const response = await this.client.send(
-      new GetObjectCommand({
-        Bucket: env.AWS_S3_BUCKET!,
-        Key: objectKey
-      })
-    );
+    await this.readLimiter.acquire();
+    let releaseOnFailure = true;
 
-    if (!response.Body) {
-      throw new Error('Empty S3 object body');
+    try {
+      const response = await this.sendGetObjectWithRetry(objectKey);
+
+      if (!response.Body) {
+        throw new Error('Empty S3 object body');
+      }
+
+      const stream = response.Body as Readable;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        this.readLimiter.release();
+      };
+
+      stream.once('end', release);
+      stream.once('close', release);
+      stream.once('error', release);
+      releaseOnFailure = false;
+
+      const extension = objectKey.split('.').pop()?.toLowerCase();
+      const fallbackContentType =
+        extension === 'mp4'
+          ? 'video/mp4'
+          : extension === 'webm'
+            ? 'video/webm'
+            : extension === 'mov'
+              ? 'video/quicktime'
+              : extension === 'png'
+                ? 'image/png'
+                : extension === 'webp'
+                  ? 'image/webp'
+                  : extension === 'gif'
+                    ? 'image/gif'
+                    : 'image/jpeg';
+
+      return {
+        stream,
+        contentType:
+          response.ContentType && response.ContentType !== 'application/octet-stream'
+            ? response.ContentType
+            : fallbackContentType,
+        cacheControl: response.CacheControl ?? 'public, max-age=31536000, immutable'
+      };
+    } finally {
+      if (releaseOnFailure) {
+        this.readLimiter.release();
+      }
+    }
+  }
+
+  private async sendGetObjectWithRetry(objectKey: string) {
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        return await this.client.send(
+          new GetObjectCommand({
+            Bucket: env.AWS_S3_BUCKET!,
+            Key: objectKey
+          })
+        );
+      } catch (error) {
+        lastError = error;
+        if (!isRetryableS3Error(error) || attempt === 3) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt * 250));
+      }
     }
 
-    const extension = objectKey.split('.').pop()?.toLowerCase();
-    const fallbackContentType =
-      extension === 'mp4'
-        ? 'video/mp4'
-        : extension === 'webm'
-          ? 'video/webm'
-          : extension === 'mov'
-            ? 'video/quicktime'
-            : extension === 'png'
-              ? 'image/png'
-              : extension === 'webp'
-                ? 'image/webp'
-                : extension === 'gif'
-                  ? 'image/gif'
-                  : 'image/jpeg';
-
-    return {
-      stream: response.Body as Readable,
-      contentType:
-        response.ContentType && response.ContentType !== 'application/octet-stream'
-          ? response.ContentType
-          : fallbackContentType,
-      cacheControl: response.CacheControl ?? 'public, max-age=31536000, immutable'
-    };
+    throw lastError;
   }
 
   async delete(reference: string): Promise<void> {
@@ -217,9 +359,55 @@ export class S3MediaStorage implements MediaStorage {
   }
 }
 
+/**
+ * Prefer S3, but keep local disk as a safety net so slow/stalled PutObject
+ * (common on constrained local uplinks to us-east-1) does not leave jobs hung.
+ * Production stays S3-only so objects always land in the shared bucket.
+ */
+class FallbackMediaStorage implements MediaStorage {
+  constructor(
+    private readonly primary: MediaStorage,
+    private readonly fallback: MediaStorage
+  ) {}
+
+  async upload(input: UploadInput): Promise<UploadResult> {
+    const size = input.size ?? input.buffer?.byteLength ?? 0;
+    // Local uplinks to us-east-1 often stall above ~1MB (~20KB/s). Skip the
+    // multi-minute wait for large media in development and store on disk.
+    if (size >= MULTIPART_THRESHOLD_BYTES) {
+      console.warn('[media] large upload in development — storing locally (S3 uplink too slow)');
+      return this.fallback.upload(input);
+    }
+
+    try {
+      return await this.primary.upload(input);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn('[media] primary upload failed, falling back to local', message);
+      return this.fallback.upload(input);
+    }
+  }
+
+  async read(objectKey: string): Promise<MediaObjectStream> {
+    try {
+      return await this.primary.read(objectKey);
+    } catch {
+      return this.fallback.read(objectKey);
+    }
+  }
+
+  async delete(reference: string): Promise<void> {
+    await Promise.allSettled([this.primary.delete(reference), this.fallback.delete(reference)]);
+  }
+}
+
 function createMediaStorage(): MediaStorage {
   if (env.MEDIA_PROVIDER === 's3') {
-    return new S3MediaStorage();
+    const s3 = new S3MediaStorage();
+    if (env.NODE_ENV === 'production') {
+      return s3;
+    }
+    return new FallbackMediaStorage(s3, new LocalMediaStorage());
   }
 
   return new LocalMediaStorage();

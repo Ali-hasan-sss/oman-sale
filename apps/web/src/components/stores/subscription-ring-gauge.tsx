@@ -29,7 +29,7 @@ export function SubscriptionRingGauge({
   remainingLabel,
   centerValue,
   centerSub,
-  accentColor = '#16a34a'
+  accentColor = '#168c4e'
 }: SubscriptionRingGaugeProps) {
   const safeTotal = Math.max(total, 1);
   const safeUsed = Math.min(Math.max(used, 0), safeTotal);

@@ -54,6 +54,8 @@ type ListingsState = {
   loadFavorites: (options?: { refresh?: boolean }) => Promise<void>;
   loadCategories: (locale: Locale, options?: { refresh?: boolean }) => Promise<void>;
   createListing: (payload: CreateListingPayload) => Promise<{ ok: true; id: string } | { ok: false; error: string; errorCode?: string; apiError?: unknown }>;
+  removeFavoriteLocally: (listingId: string) => void;
+  restoreFavoriteLocally: (listing: Listing) => void;
   resetMy: () => void;
   resetFavorites: () => void;
 };
@@ -260,5 +262,18 @@ export const useListingsStore = create<ListingsState>((set, get) => ({
   },
 
   resetMy: () => set({ my: [], hasLoadedMy: false }),
+  removeFavoriteLocally: (listingId) => {
+    set((state) => ({
+      favorites: state.favorites.filter((listing) => listing.id !== listingId)
+    }));
+  },
+
+  restoreFavoriteLocally: (listing) => {
+    set((state) => {
+      if (state.favorites.some((item) => item.id === listing.id)) return state;
+      return { favorites: [listing, ...state.favorites] };
+    });
+  },
+
   resetFavorites: () => set({ favorites: [], hasLoadedFavorites: false })
 }));
