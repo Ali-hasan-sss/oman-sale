@@ -13,6 +13,7 @@ import { HomeTourismSection } from '../components/HomeTourismSection';
 import { HomeWhySection } from '../components/HomeWhySection';
 import { ListingCard } from '../components/ListingCard';
 import { SectionTitle } from '../components/SectionTitle';
+import { ViewAllButton } from '../components/ViewAllButton';
 import { ListingListSkeleton } from '../components/skeleton';
 import { useScreenInsets } from '../hooks/use-screen-insets';
 import { useI18n } from '../i18n';
@@ -31,6 +32,7 @@ type HomeScreenProps = {
   onOpenRefund: () => void;
   onStorePress: (slug: string) => void;
   onDestinationPress: (idOrSlug: string) => void;
+  onBrowseLandmarks: () => void;
   onAddListing?: () => void;
 };
 
@@ -46,6 +48,7 @@ export function HomeScreen({
   onOpenRefund,
   onStorePress,
   onDestinationPress,
+  onBrowseLandmarks,
   onAddListing
 }: HomeScreenProps) {
   const { locale, t } = useI18n();
@@ -111,23 +114,26 @@ export function HomeScreen({
       {showDeferred ? <HeroBannersSection placement="HOME_BELOW_CATEGORIES" /> : null}
 
       <View style={styles.section}>
-        <SectionTitle title={t.home.latest} actionLabel={t.common.viewAll} onAction={onBrowseOffers} />
+        <SectionTitle title={t.home.latest} />
         {showLatestSkeleton ? (
           <ListingListSkeleton count={3} />
         ) : listings.length === 0 ? (
           <EmptyState message={t.offers.empty} />
         ) : (
-          listings.map((item) => (
-            <ListingCard
-              key={item.id}
-              listing={item}
-              locale={locale}
-              featuredLabel={t.common.featured}
-              layout="vertical"
-              onPress={() => onListingPress(item.id)}
-              onStorePress={onStorePress}
-            />
-          ))
+          <>
+            {listings.map((item) => (
+              <ListingCard
+                key={item.id}
+                listing={item}
+                locale={locale}
+                featuredLabel={t.common.featured}
+                layout="vertical"
+                onPress={() => onListingPress(item.id)}
+                onStorePress={onStorePress}
+              />
+            ))}
+            <ViewAllButton label={t.common.viewAll} onPress={onBrowseOffers} />
+          </>
         )}
       </View>
 
@@ -135,7 +141,10 @@ export function HomeScreen({
         <>
           <HomeArticlesSection onOpenArticle={onArticlePress} onBrowseNews={onBrowseNews} />
           <HeroBannersSection placement="HOME_BELOW_ARTICLES" />
-          <HomeTourismSection onDestinationPress={onDestinationPress} />
+          <HomeTourismSection
+            onDestinationPress={onDestinationPress}
+            onBrowseLandmarks={onBrowseLandmarks}
+          />
           <HomeWhySection
             bottomInset={0}
             onBrowseNews={onBrowseNews}

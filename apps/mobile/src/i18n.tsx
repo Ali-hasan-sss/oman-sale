@@ -49,6 +49,9 @@ const dictionary = {
       offlineMessage: 'تحقق من الشبكة ثم حاول مرة أخرى.',
       logoutConfirmTitle: 'تسجيل الخروج؟',
       logoutConfirmMessage: 'هل تريد تسجيل الخروج من حسابك؟',
+      exitConfirmTitle: 'الخروج من التطبيق؟',
+      exitConfirmMessage: 'هل تريد إغلاق تطبيق عمان سيل الآن؟ يمكنك العودة في أي وقت.',
+      exitConfirmAction: 'خروج',
       save: 'حفظ',
       loading: 'جاري التحميل...',
       loadingMore: 'جاري تحميل المزيد...',
@@ -190,6 +193,8 @@ const dictionary = {
       googleSignInError: 'تعذر تسجيل الدخول عبر Google. حاول مرة أخرى.',
       googleNotConfigured: 'تسجيل الدخول عبر Google غير مهيأ بعد. تواصل مع الدعم.',
       googleExpoGoUnavailable: 'تسجيل الدخول بجوجل لا يعمل داخل Expo Go. استخدم نسخة التطبيق المثبتة على الجهاز.',
+      googleIdTokenMissing:
+        'تم اختيار الحساب لكن تعذر الحصول على رمز Google. تأكد من إعداد SHA في Firebase ثم أعد تثبيت نسخة التطبيق.',
       appleSignIn: 'المتابعة مع Apple',
       appleSignInError: 'تعذر تسجيل الدخول عبر Apple. حاول مرة أخرى.',
       appleExpoGoUnavailable: 'تسجيل الدخول بآبل لا يعمل داخل Expo Go. استخدم نسخة الآيفون المثبتة.',
@@ -559,6 +564,7 @@ const dictionary = {
       inactiveNotice: 'هذا الإعلان غير متاح حالياً.',
       report: 'الإبلاغ عن الإعلان',
       reportTitle: 'الإبلاغ عن الإعلان',
+      reportSubtitle: 'صف المشكلة باختصار ليساعدنا فريق المراجعة على اتخاذ الإجراء المناسب.',
       reportPlaceholder: 'اكتب سبب البلاغ بالتفصيل...',
       reportSubmit: 'إرسال البلاغ',
       reportCancel: 'إلغاء',
@@ -569,6 +575,15 @@ const dictionary = {
       share: 'مشاركة',
       back: 'رجوع',
       imageOf: 'صورة'
+    },
+    notificationsPermission: {
+      title: 'تفعيل الإشعارات',
+      body: 'فعّل الإشعارات لتصلك تنبيهات فورية حول رسائلك وعروضك والتحديثات المهمة.',
+      benefitOffers: 'تنبيهات العروض والتمييز',
+      benefitChat: 'رسائل الدردشة فوراً',
+      benefitUpdates: 'تحديثات الحساب والاشتراك',
+      allow: 'السماح بالإشعارات',
+      later: 'لاحقاً'
     },
     profile: {
       title: 'ملفي الشخصي',
@@ -793,6 +808,9 @@ const dictionary = {
       offlineMessage: 'Check your network and try again.',
       logoutConfirmTitle: 'Log out?',
       logoutConfirmMessage: 'Do you want to sign out of your account?',
+      exitConfirmTitle: 'Exit the app?',
+      exitConfirmMessage: 'Do you want to close Oman Sale now? You can come back anytime.',
+      exitConfirmAction: 'Exit',
       save: 'Save',
       loading: 'Loading...',
       loadingMore: 'Loading more...',
@@ -934,6 +952,8 @@ const dictionary = {
       googleSignInError: 'Could not sign in with Google. Please try again.',
       googleNotConfigured: 'Google sign-in is not configured yet. Contact support.',
       googleExpoGoUnavailable: 'Google sign-in does not work in Expo Go. Use the installed native app build.',
+      googleIdTokenMissing:
+        'Account selected, but Google did not return an ID token. Confirm Firebase SHA fingerprints, then reinstall the app build.',
       appleSignIn: 'Continue with Apple',
       appleSignInError: 'Could not sign in with Apple. Please try again.',
       appleExpoGoUnavailable: 'Apple sign-in does not work in Expo Go. Use the installed iPhone app.',
@@ -1303,6 +1323,7 @@ const dictionary = {
       inactiveNotice: 'This listing is not available right now.',
       report: 'Report listing',
       reportTitle: 'Report this listing',
+      reportSubtitle: 'Briefly describe the issue so our team can review it and take action.',
       reportPlaceholder: 'Describe the reason for your report...',
       reportSubmit: 'Submit report',
       reportCancel: 'Cancel',
@@ -1313,6 +1334,15 @@ const dictionary = {
       share: 'Share',
       back: 'Back',
       imageOf: 'Image'
+    },
+    notificationsPermission: {
+      title: 'Enable notifications',
+      body: 'Turn on notifications to get instant alerts about messages, listings, and important updates.',
+      benefitOffers: 'Listing and promotion alerts',
+      benefitChat: 'Chat messages instantly',
+      benefitUpdates: 'Account and subscription updates',
+      allow: 'Allow notifications',
+      later: 'Not now'
     },
     profile: {
       title: 'My Profile',

@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ArticleCard } from './vertex/ArticleCard';
 import { SectionHeader } from './vertex/SectionHeader';
+import { ViewAllButton } from './ViewAllButton';
 import { HomeArticlesSkeleton } from './skeleton';
 import { API_ENDPOINTS, http, type ApiEnvelope } from '../lib/api';
 import { useI18n } from '../i18n';
@@ -41,18 +42,16 @@ export function HomeArticlesSection({ onOpenArticle, onBrowseNews }: HomeArticle
 
   return (
     <View style={styles.section}>
-      <SectionHeader
-        title={t.articles.sectionTitle}
-        subtitle={t.articles.sectionSubtitle}
-        actionLabel={t.articles.viewAll}
-        onAction={onBrowseNews}
-      />
+      <SectionHeader title={t.articles.sectionTitle} subtitle={t.articles.sectionSubtitle} />
       {isLoading && articles.length === 0 ? (
         <HomeArticlesSkeleton count={3} />
       ) : (
-        articles.map((article) => (
-          <ArticleCard key={article.id} article={article} onPress={() => onOpenArticle(article.slug)} />
-        ))
+        <>
+          {articles.map((article) => (
+            <ArticleCard key={article.id} article={article} onPress={() => onOpenArticle(article.slug)} />
+          ))}
+          <ViewAllButton label={t.articles.viewAll} onPress={onBrowseNews} />
+        </>
       )}
     </View>
   );

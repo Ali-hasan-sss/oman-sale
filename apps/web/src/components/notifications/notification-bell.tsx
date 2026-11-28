@@ -6,10 +6,18 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom';
 
 import { AUTH_CHANGED_EVENT } from '@/components/auth/user-menu';
+import { NotificationPermissionModal } from '@/components/notifications/notification-permission-modal';
 import { hasNotificationSession } from '@/lib/notification-session';
 import { useI18n } from '@/lib/i18n';
-import { ensureWebPushAfterLogout, registerWebPush, resetWebPushRegistration } from '@/lib/web-push';
+import {
+  ensureWebPushAfterLogout,
+  getWebNotificationPermission,
+  registerWebPush,
+  resetWebPushRegistration
+} from '@/lib/web-push';
 import { useNotificationRealtimeStore } from '@/store/notification-realtime-store';
+
+const PUSH_PROMPT_KEY = 'oman_sale_web_push_permission_prompted';
 
 type NotificationBellProps = {
   variant?: 'default' | 'hero' | 'admin';
@@ -32,6 +40,7 @@ export function NotificationBell({
   const items = useNotificationRealtimeStore((state) => state.items);
   const [isOpen, setIsOpen] = useState(false);
   const [canNotify, setCanNotify] = useState(false);
+  const [pushPromptOpen, setPushPromptOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [panelStyle, setPanelStyle] = useState<{ top: number; left: number; width: number }>({
     top: 0,
@@ -60,10 +69,15 @@ export function NotificationBell({
     setPanelStyle({ top: rect.bottom + gap, left, width });
   }, []);
 
+  const refreshOnForeground = useCallback(() => {
+    void refresh();
+  }, [refresh]);
+
   const syncSession = useCallback(() => {
     const active = hasNotificationSession();
     setCanNotify(active);
     if (!active) {
+      setPushPromptOpen(false);
       reset();
       resetWebPushRegistration();
       // Keep FCM listener alive so pushes still show as browser notifications.
@@ -72,10 +86,21 @@ export function NotificationBell({
     }
     reset();
     connect();
-    void registerWebPush(() => {
-      void refresh();
-    });
-  }, [connect, reset, refresh]);
+
+    const permission = getWebNotificationPermission();
+    if (permission === 'granted') {
+      void registerWebPush(refreshOnForeground, { requestPermission: false });
+      return;
+    }
+    if (permission !== 'default') return;
+
+    try {
+      if (window.localStorage.getItem(PUSH_PROMPT_KEY) === '1') return;
+    } catch {
+      // ignore storage failures
+    }
+    setPushPromptOpen(true);
+  }, [connect, reset, refreshOnForeground]);
 
   useEffect(() => {
     syncSession();
@@ -213,6 +238,32 @@ export function NotificationBell({
       </button>
 
       {isOpen && mounted ? createPortal(panel, document.body) : null}
+
+      {mounted
+        ? createPortal(
+            <NotificationPermissionModal
+              open={pushPromptOpen}
+              onAllow={() => {
+                setPushPromptOpen(false);
+                try {
+                  window.localStorage.setItem(PUSH_PROMPT_KEY, '1');
+                } catch {
+                  // ignore storage failures
+                }
+                void registerWebPush(refreshOnForeground, { requestPermission: true });
+              }}
+              onLater={() => {
+                setPushPromptOpen(false);
+                try {
+                  window.localStorage.setItem(PUSH_PROMPT_KEY, '1');
+                } catch {
+                  // ignore storage failures
+                }
+              }}
+            />,
+            document.body
+          )
+        : null}
     </div>
   );
 }

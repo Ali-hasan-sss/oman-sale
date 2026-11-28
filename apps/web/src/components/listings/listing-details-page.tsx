@@ -121,6 +121,7 @@ const labels = {
     soldBadge: 'مباع',
     inactiveNotice: 'هذا الإعلان غير متاح حالياً.',
     reportTitle: 'الإبلاغ عن الإعلان',
+    reportSubtitle: 'صف المشكلة باختصار ليساعدنا فريق المراجعة على اتخاذ الإجراء المناسب.',
     reportPlaceholder: 'اكتب سبب البلاغ بالتفصيل...',
     reportSubmit: 'إرسال البلاغ',
     reportCancel: 'إلغاء',
@@ -159,6 +160,7 @@ const labels = {
     soldBadge: 'Sold',
     inactiveNotice: 'This listing is not available right now.',
     reportTitle: 'Report this listing',
+    reportSubtitle: 'Briefly describe the issue so our team can review it and take action.',
     reportPlaceholder: 'Describe the reason for your report...',
     reportSubmit: 'Submit report',
     reportCancel: 'Cancel',
@@ -703,34 +705,45 @@ export function ListingDetailsPage({ id }: { id: string }) {
       ) : null}
 
       {reportOpen ? (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
-            <h2 className="mb-4 text-xl font-black text-slate-900">{text.reportTitle}</h2>
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="listing-report-title"
+            className="w-full max-w-md rounded-[28px] bg-white p-6 shadow-2xl"
+          >
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-[18px] bg-red-50 text-red-600">
+              <Flag size={24} strokeWidth={2.2} />
+            </div>
+            <h2 id="listing-report-title" className="mb-2 text-center text-2xl font-black text-slate-900">
+              {text.reportTitle}
+            </h2>
+            <p className="mb-4 text-center text-sm leading-6 text-slate-500">{text.reportSubtitle}</p>
             {reportMessage ? (
-              <p className="mb-4 rounded-xl bg-green-50 px-4 py-3 text-sm font-bold text-green-700">{reportMessage}</p>
+              <p className="mb-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-700">{reportMessage}</p>
             ) : null}
             {reportError ? (
-              <p className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{reportError}</p>
+              <p className="mb-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{reportError}</p>
             ) : null}
             <textarea
               value={reportReason}
               onChange={(event) => setReportReason(event.target.value)}
               placeholder={text.reportPlaceholder}
-              className="min-h-32 w-full rounded-xl border border-slate-200 px-4 py-3 outline-none focus:ring-2 focus:ring-red-500"
+              className="min-h-32 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-red-300 focus:bg-white focus:ring-2 focus:ring-red-500/30"
             />
-            <div className="mt-4 flex gap-3">
+            <div className="mt-4 space-y-2.5">
               <button
                 type="button"
                 disabled={isSubmittingReport}
                 onClick={() => submitReport()}
-                className="flex-1 rounded-xl bg-red-600 px-4 py-3 font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
+                className="flex min-h-12 w-full items-center justify-center rounded-xl bg-red-600 px-4 text-base font-black text-white transition hover:bg-red-700 disabled:opacity-60"
               >
-                {text.reportSubmit}
+                {isSubmittingReport ? '...' : text.reportSubmit}
               </button>
               <button
                 type="button"
                 onClick={() => setReportOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-3 font-bold text-slate-700"
+                className="flex min-h-11 w-full items-center justify-center rounded-xl text-sm font-extrabold text-slate-500 transition hover:text-slate-700"
               >
                 {text.reportCancel}
               </button>

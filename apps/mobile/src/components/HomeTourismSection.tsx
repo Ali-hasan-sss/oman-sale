@@ -7,6 +7,7 @@ import { LazyRemoteImage } from './LazyRemoteImage';
 import { LandmarkCard } from './vertex/LandmarkCard';
 import { OmanFlag } from './vertex/OmanFlag';
 import { SectionHeader } from './vertex/SectionHeader';
+import { ViewAllButton } from './ViewAllButton';
 import { useI18n } from '../i18n';
 import { fetchTourismDestinations, type TourismDestination } from '../services/tourism.service';
 import { colors, radius } from '../theme';
@@ -20,7 +21,13 @@ const fallbackImages = [
   'https://images.unsplash.com/photo-1548013146-72479768bada?w=600&h=450&fit=crop'
 ];
 
-export function HomeTourismSection({ onDestinationPress }: { onDestinationPress?: (idOrSlug: string) => void }) {
+export function HomeTourismSection({
+  onDestinationPress,
+  onBrowseLandmarks
+}: {
+  onDestinationPress?: (idOrSlug: string) => void;
+  onBrowseLandmarks?: () => void;
+}) {
   const { locale, t, isRtl } = useI18n();
   const copyAlign = isRtl ? 'right' : 'left';
   const { width } = useWindowDimensions();
@@ -118,6 +125,7 @@ export function HomeTourismSection({ onDestinationPress }: { onDestinationPress?
           />
         ))}
       </View>
+      {onBrowseLandmarks ? <ViewAllButton label={t.common.viewAll} onPress={onBrowseLandmarks} /> : null}
     </View>
   );
 }

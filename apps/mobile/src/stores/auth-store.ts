@@ -206,6 +206,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (error instanceof Error && error.message === 'GOOGLE_NATIVE_UNAVAILABLE') {
         return { ok: false, error: 'GOOGLE_NATIVE_UNAVAILABLE', errorCode: 'GOOGLE_NATIVE_UNAVAILABLE' };
       }
+      if (error instanceof Error && error.message === 'GOOGLE_ID_TOKEN_MISSING') {
+        return { ok: false, error: 'GOOGLE_ID_TOKEN_MISSING', errorCode: 'GOOGLE_ID_TOKEN_MISSING' };
+      }
+      if (error instanceof Error && error.message === 'GOOGLE_SIGN_IN_FAILED') {
+        return { ok: false, error: 'GOOGLE_SIGN_IN_FAILED', errorCode: 'GOOGLE_SIGN_IN_FAILED' };
+      }
       const message = getApiErrorMessage(error, 'google');
       set({ authError: message });
       return { ok: false, error: message, errorCode: getApiErrorCode(error) };

@@ -36,14 +36,6 @@ export function LandmarksHeader({ count, locale, subtitle, tripsHref, as = 'h2' 
         </Heading>
         {subtitle ? <p className="mt-2 text-sm text-slate-600">{subtitle}</p> : null}
       </div>
-      {tripsHref ? (
-        <Link
-          href={tripsHref}
-          className="mt-2 shrink-0 text-sm font-black text-brand-700 underline decoration-2 underline-offset-4 transition hover:text-brick-500"
-        >
-          {isAr ? 'رحلات سياحية لهذه الأماكن' : 'Tours to these places'}
-        </Link>
-      ) : null}
     </div>
   );
 }

@@ -239,6 +239,10 @@ export function AuthScreen({ mode, onSwitchMode, onSuccess }: AuthScreenProps) {
         setError(t.auth.googleNotConfigured);
         return;
       }
+      if (result.errorCode === 'GOOGLE_ID_TOKEN_MISSING') {
+        setError(t.auth.googleIdTokenMissing);
+        return;
+      }
       setError(resolveAuthErrorMessage(result.errorCode, t.auth.googleSignInError, t.errors));
     } finally {
       setIsSubmitting(false);

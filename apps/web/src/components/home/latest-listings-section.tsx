@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpLeft, MapPin } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -9,6 +9,7 @@ import { FavoriteButton } from '@/components/listings/favorite-button';
 import { ListingMediaCover } from '@/components/listings/listing-media-cover';
 import { ListingStoreChip } from '@/components/listings/listing-store-chip';
 import { ListingTitleWithVerified } from '@/components/trust-badge/listing-verified-badge';
+import { ViewAllButton } from '@/components/ui/view-all-button';
 import { api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { getListingLocationLabel } from '@/lib/oman-locations';
@@ -79,12 +80,8 @@ export function LatestListingsSection() {
 
   return (
     <section className="mb-14">
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-6">
         <h2 className="text-3xl font-black">{m.home.latestListings}</h2>
-        <Link href={localizedPath('/all-listings')} className="inline-flex items-center gap-1 text-sm font-bold text-brand-600 hover:text-brand-700">
-          {m.common.viewAll}
-          <ArrowUpLeft size={16} />
-        </Link>
       </div>
 
       {isLoading ? (
@@ -173,6 +170,9 @@ export function LatestListingsSection() {
           })}
         </div>
       )}
+      {!isLoading && visibleListings.length > 0 ? (
+        <ViewAllButton href={localizedPath('/all-listings')} label={m.common.viewAll} />
+      ) : null}
     </section>
   );
 }

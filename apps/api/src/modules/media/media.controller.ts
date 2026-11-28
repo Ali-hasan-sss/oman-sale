@@ -3,6 +3,30 @@ import type { Request, Response } from 'express';
 import { mediaService } from './media.service';
 import type { UploadMediaQuery } from './media.validation';
 
+function parseByteRange(header: string | undefined) {
+  if (!header || !header.startsWith('bytes=')) return undefined;
+
+  const spec = header.slice('bytes='.length).split(',')[0]?.trim();
+  if (!spec) return undefined;
+
+  const [rawStart, rawEnd] = spec.split('-', 2);
+  if (rawStart === '' && rawEnd) {
+    // suffix form bytes=-500 requires knowing the total size first; skip for now.
+    return undefined;
+  }
+
+  const start = Number(rawStart);
+  if (!Number.isFinite(start) || start < 0) return undefined;
+
+  if (rawEnd === '' || rawEnd == null) {
+    return { start };
+  }
+
+  const end = Number(rawEnd);
+  if (!Number.isFinite(end) || end < start) return undefined;
+  return { start, end };
+}
+
 export class MediaController {
   async getConfig(_req: Request, res: Response) {
     res.json({ data: mediaService.getPublicConfig() });
@@ -10,12 +34,46 @@ export class MediaController {
 
   async streamFile(req: Request, res: Response) {
     const objectKey = decodeURIComponent(String((req.params as Record<string, string>)[0] ?? ''));
-    const file = await mediaService.streamObject(objectKey);
+
+    if (req.method === 'HEAD') {
+      const meta = await mediaService.headObject(objectKey);
+      res.setHeader('Content-Type', meta.contentType);
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Length', String(meta.contentLength));
+      if (meta.cacheControl) {
+        res.setHeader('Cache-Control', meta.cacheControl);
+      }
+      res.status(200).end();
+      return;
+    }
+
+    const requestedRange = parseByteRange(req.header('range') ?? undefined);
+    const file = await mediaService.streamObject(objectKey, requestedRange);
 
     res.setHeader('Content-Type', file.contentType);
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Accept-Ranges', 'bytes');
     if (file.cacheControl) {
       res.setHeader('Cache-Control', file.cacheControl);
+    }
+    if (typeof file.contentLength === 'number') {
+      res.setHeader('Content-Length', String(file.contentLength));
+    }
+
+    const isPartial = Boolean(requestedRange);
+    if (isPartial && typeof file.totalSize === 'number' && requestedRange) {
+      const start = requestedRange.start;
+      const end =
+        typeof file.contentLength === 'number'
+          ? start + file.contentLength - 1
+          : typeof requestedRange.end === 'number'
+            ? requestedRange.end
+            : file.totalSize - 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${file.totalSize}`);
+    } else {
+      res.status(200);
     }
 
     const release = () => {

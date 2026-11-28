@@ -342,18 +342,20 @@ function StoreBrowseCard({
   return (
     <Pressable style={({ pressed }) => [styles.card, pressed && styles.cardPressed]} onPress={onPress}>
       <View style={styles.cardCoverWrap}>
-        <LinearGradient colors={['#2da864', '#11703e', '#0a4024']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-        {store.coverUrl && !coverBroken ? (
-          <LazyRemoteImage uri={store.coverUrl} style={styles.cardCover} onError={() => setCoverBroken(true)} />
-        ) : (
-          <View style={styles.cardCoverFallback}>
-            {store.storeType?.icon ? (
-              <CategoryIcon icon={store.storeType.icon} size={40} color="#ffffff" />
-            ) : (
-              <AppText style={styles.coverEmoji}>🏬</AppText>
-            )}
-          </View>
-        )}
+        <View style={styles.cardCoverClip}>
+          <LinearGradient colors={['#2da864', '#11703e', '#0a4024']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          {store.coverUrl && !coverBroken ? (
+            <LazyRemoteImage uri={store.coverUrl} style={styles.cardCover} onError={() => setCoverBroken(true)} />
+          ) : (
+            <View style={styles.cardCoverFallback}>
+              {store.storeType?.icon ? (
+                <CategoryIcon icon={store.storeType.icon} size={40} color="#ffffff" />
+              ) : (
+                <AppText style={styles.coverEmoji}>🏬</AppText>
+              )}
+            </View>
+          )}
+        </View>
         <View style={[styles.cardLogoWrap, isRtl ? { right: 10 } : { left: 10 }]}>
           {store.logoUrl ? (
             <LazyRemoteImage uri={store.logoUrl} style={styles.cardLogo} />
@@ -563,16 +565,18 @@ const styles = StyleSheet.create({
   },
   cardCoverWrap: {
     height: 92,
+    overflow: 'visible'
+  },
+  cardCoverClip: {
+    ...StyleSheet.absoluteFillObject,
     borderTopLeftRadius: 21,
     borderTopRightRadius: 21,
-    overflow: 'visible'
+    overflow: 'hidden'
   },
   cardCover: {
     ...StyleSheet.absoluteFillObject,
     width: '100%',
-    height: '100%',
-    borderTopLeftRadius: 21,
-    borderTopRightRadius: 21
+    height: '100%'
   },
   cardCoverFallback: {
     flex: 1,

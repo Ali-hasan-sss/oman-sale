@@ -33,6 +33,7 @@ export const mediaRoutes = Router();
 mediaRoutes.get('/config', asyncHandler(mediaController.getConfig));
 
 mediaRoutes.get(/^\/files\/(.+)$/, asyncHandler(mediaController.streamFile));
+mediaRoutes.head(/^\/files\/(.+)$/, asyncHandler(mediaController.streamFile));
 
 mediaRoutes.get('/upload/jobs/:jobId', requireAuth, asyncHandler(mediaController.getUploadJobStatus));
 

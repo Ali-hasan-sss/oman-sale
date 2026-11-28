@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { TourismSectionSkeleton } from '@/components/home/home-section-skeletons';
 import { LandmarkGrid, LandmarksHeader } from '@/components/tourism/landmark-cards';
+import { ViewAllButton } from '@/components/ui/view-all-button';
 import { api } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { resolveMediaUrl } from '@/lib/media-url';
@@ -159,7 +160,6 @@ export function TourismSection() {
           count={displayDestinations.length}
           locale={locale}
           subtitle={m.home.destinationsSubtitle}
-          tripsHref={localizedPath('/tourism')}
         />
         <LandmarkGrid
           locale={locale}
@@ -172,6 +172,7 @@ export function TourismSection() {
             description: destination.about || destination.bestTime
           }))}
         />
+        <ViewAllButton href={localizedPath('/tourism')} label={m.common.viewAll} />
       </section>
     </>
   );

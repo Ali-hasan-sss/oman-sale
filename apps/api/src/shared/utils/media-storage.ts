@@ -6,7 +6,13 @@ import path from 'node:path';
 import { createReadStream } from 'node:fs';
 import type { Readable } from 'node:stream';
 
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client
+} from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 
@@ -36,15 +42,33 @@ export type UploadResult = {
   provider: 'local' | 's3';
 };
 
+export type MediaByteRange = {
+  start: number;
+  /** Inclusive end byte. Omit for open-ended ranges (`bytes=1000-`). */
+  end?: number;
+};
+
 export type MediaObjectStream = {
   stream: Readable;
   contentType: string;
   cacheControl?: string;
+  contentLength?: number;
+  /** Total object size when known (needed for Accept-Ranges / Content-Range). */
+  totalSize?: number;
+  /** True when the returned stream is a partial byte range. */
+  partial?: boolean;
+};
+
+export type MediaObjectMeta = {
+  contentType: string;
+  cacheControl?: string;
+  contentLength: number;
 };
 
 export interface MediaStorage {
   upload(input: UploadInput): Promise<UploadResult>;
-  read(objectKey: string): Promise<MediaObjectStream>;
+  read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream>;
+  head(objectKey: string): Promise<MediaObjectMeta>;
   delete(reference: string): Promise<void>;
 }
 
@@ -102,9 +126,15 @@ export class LocalMediaStorage implements MediaStorage {
     };
   }
 
-  async read(objectKey: string): Promise<MediaObjectStream> {
+  async read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream> {
     const diskPath = path.join(localUploadsRoot, objectKey);
-    const stream = createReadStream(diskPath);
+    const stats = await fs.stat(diskPath);
+    const totalSize = stats.size;
+    const start = range ? Math.max(0, range.start) : 0;
+    const end = range
+      ? Math.min(range.end ?? totalSize - 1, totalSize - 1)
+      : totalSize - 1;
+    const stream = createReadStream(diskPath, totalSize > 0 ? { start, end } : undefined);
     const extension = path.extname(objectKey).replace(/^\./, '').toLowerCase();
     const contentType =
       extension === 'png'
@@ -124,7 +154,36 @@ export class LocalMediaStorage implements MediaStorage {
     return {
       stream,
       contentType,
-      cacheControl: 'public, max-age=31536000, immutable'
+      cacheControl: 'public, max-age=31536000, immutable',
+      contentLength: totalSize > 0 ? end - start + 1 : 0,
+      totalSize,
+      partial: Boolean(range) && totalSize > 0
+    };
+  }
+
+  async head(objectKey: string): Promise<MediaObjectMeta> {
+    const diskPath = path.join(localUploadsRoot, objectKey);
+    const stats = await fs.stat(diskPath);
+    const extension = path.extname(objectKey).replace(/^\./, '').toLowerCase();
+    const contentType =
+      extension === 'png'
+        ? 'image/png'
+        : extension === 'webp'
+          ? 'image/webp'
+          : extension === 'gif'
+            ? 'image/gif'
+            : extension === 'mp4'
+              ? 'video/mp4'
+              : extension === 'webm'
+                ? 'video/webm'
+                : extension === 'mov'
+                  ? 'video/quicktime'
+                  : 'image/jpeg';
+
+    return {
+      contentType,
+      cacheControl: 'public, max-age=31536000, immutable',
+      contentLength: stats.size
     };
   }
 
@@ -269,12 +328,12 @@ export class S3MediaStorage implements MediaStorage {
     };
   }
 
-  async read(objectKey: string): Promise<MediaObjectStream> {
+  async read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream> {
     await this.readLimiter.acquire();
     let releaseOnFailure = true;
 
     try {
-      const response = await this.sendGetObjectWithRetry(objectKey);
+      const response = await this.sendGetObjectWithRetry(objectKey, range);
 
       if (!response.Body) {
         throw new Error('Empty S3 object body');
@@ -309,13 +368,37 @@ export class S3MediaStorage implements MediaStorage {
                     ? 'image/gif'
                     : 'image/jpeg';
 
+      const contentRange = response.ContentRange;
+      let totalSize = response.ContentLength;
+      let contentLength = response.ContentLength;
+      let partial = Boolean(range);
+
+      if (contentRange) {
+        // Example: bytes 0-1023/123456
+        const match = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
+        if (match) {
+          const start = Number(match[1]);
+          const end = Number(match[2]);
+          contentLength = end - start + 1;
+          if (match[3] !== '*') totalSize = Number(match[3]);
+          partial = true;
+        }
+      } else if (typeof response.ContentLength === 'number') {
+        totalSize = response.ContentLength;
+        contentLength = response.ContentLength;
+        partial = false;
+      }
+
       return {
         stream,
         contentType:
           response.ContentType && response.ContentType !== 'application/octet-stream'
             ? response.ContentType
             : fallbackContentType,
-        cacheControl: response.CacheControl ?? 'public, max-age=31536000, immutable'
+        cacheControl: response.CacheControl ?? 'public, max-age=31536000, immutable',
+        contentLength,
+        totalSize,
+        partial
       };
     } finally {
       if (releaseOnFailure) {
@@ -324,7 +407,7 @@ export class S3MediaStorage implements MediaStorage {
     }
   }
 
-  private async sendGetObjectWithRetry(objectKey: string) {
+  private async sendGetObjectWithRetry(objectKey: string, range?: MediaByteRange) {
     let lastError: unknown;
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -332,7 +415,15 @@ export class S3MediaStorage implements MediaStorage {
         return await this.client.send(
           new GetObjectCommand({
             Bucket: env.AWS_S3_BUCKET!,
-            Key: objectKey
+            Key: objectKey,
+            ...(range
+              ? {
+                  Range:
+                    typeof range.end === 'number'
+                      ? `bytes=${range.start}-${range.end}`
+                      : `bytes=${range.start}-`
+                }
+              : {})
           })
         );
       } catch (error) {
@@ -345,6 +436,40 @@ export class S3MediaStorage implements MediaStorage {
     }
 
     throw lastError;
+  }
+
+  async head(objectKey: string): Promise<MediaObjectMeta> {
+    const response = await this.client.send(
+      new HeadObjectCommand({
+        Bucket: env.AWS_S3_BUCKET!,
+        Key: objectKey
+      })
+    );
+
+    const extension = objectKey.split('.').pop()?.toLowerCase();
+    const fallbackContentType =
+      extension === 'mp4'
+        ? 'video/mp4'
+        : extension === 'webm'
+          ? 'video/webm'
+          : extension === 'mov'
+            ? 'video/quicktime'
+            : extension === 'png'
+              ? 'image/png'
+              : extension === 'webp'
+                ? 'image/webp'
+                : extension === 'gif'
+                  ? 'image/gif'
+                  : 'image/jpeg';
+
+    return {
+      contentType:
+        response.ContentType && response.ContentType !== 'application/octet-stream'
+          ? response.ContentType
+          : fallbackContentType,
+      cacheControl: response.CacheControl ?? 'public, max-age=31536000, immutable',
+      contentLength: Number(response.ContentLength ?? 0)
+    };
   }
 
   async delete(reference: string): Promise<void> {
@@ -388,11 +513,19 @@ class FallbackMediaStorage implements MediaStorage {
     }
   }
 
-  async read(objectKey: string): Promise<MediaObjectStream> {
+  async read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream> {
     try {
-      return await this.primary.read(objectKey);
+      return await this.primary.read(objectKey, range);
     } catch {
-      return this.fallback.read(objectKey);
+      return this.fallback.read(objectKey, range);
+    }
+  }
+
+  async head(objectKey: string): Promise<MediaObjectMeta> {
+    try {
+      return await this.primary.head(objectKey);
+    } catch {
+      return this.fallback.head(objectKey);
     }
   }
 

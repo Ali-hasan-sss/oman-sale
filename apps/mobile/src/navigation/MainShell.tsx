@@ -19,13 +19,20 @@ import { ScreenTransition, type ScreenTransitionKind } from '../components/Scree
 import { AuthGateModal } from '../components/AuthGateModal';
 import { BottomTabBar } from '../components/BottomTabBar';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { ExitAppModal } from '../components/ExitAppModal';
 import { NetworkStatusBar } from '../components/NetworkStatusBar';
 import { SideDrawer } from '../components/SideDrawer';
 import { SystemNavBackdrop } from '../components/SystemNavBackdrop';
 import { SystemStatusBackdrop } from '../components/SystemStatusBackdrop';
 import { AssistantChatWidget } from '../components/assistant/AssistantChatWidget';
+import { NotificationPermissionModal } from '../components/NotificationPermissionModal';
 import { connectChatRealtime, connectNotificationsRealtime, disconnectChatRealtime, useAuthStore, useChatStore, useNotificationsStore } from '../stores';
-import { registerMobilePushToken } from '../lib/push-registration';
+import {
+  getMobilePushPermissionStatus,
+  hasPromptedPushPermission,
+  markPushPermissionPrompted,
+  registerMobilePushToken
+} from '../lib/push-registration';
 import { useI18n } from '../i18n';
 import { registerBannerAdOpener, type BannerAdTarget } from '../lib/banner-ad-nav';
 import { AddOfferScreen } from '../screens/AddOfferScreen';
@@ -74,6 +81,8 @@ export function MainShell() {
   const chatUnreadCount = useChatStore((state) => state.unreadCount);
   const notificationUnreadCount = useNotificationsStore((state) => state.unreadCount);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const [pushPermissionOpen, setPushPermissionOpen] = useState(false);
   const [screen, setScreen] = useState<ScreenName>('home');
   const [lastTab, setLastTab] = useState<TabKey>('home');
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -257,13 +266,36 @@ export function MainShell() {
   }, [acknowledgeSessionExpired, isHydrated, screen, sessionExpired]);
 
   useEffect(() => {
-    if (accessToken) {
-      connectChatRealtime();
-      connectNotificationsRealtime();
-      void registerMobilePushToken();
-    } else {
+    if (!accessToken) {
       disconnectChatRealtime();
+      setPushPermissionOpen(false);
+      return;
     }
+
+    connectChatRealtime();
+    connectNotificationsRealtime();
+
+    let cancelled = false;
+    void (async () => {
+      const status = await getMobilePushPermissionStatus();
+      if (cancelled) return;
+
+      if (status === 'granted') {
+        void registerMobilePushToken({ requestPermission: false });
+        return;
+      }
+
+      if (status !== 'undetermined') return;
+
+      const prompted = await hasPromptedPushPermission();
+      if (!cancelled && !prompted) {
+        setPushPermissionOpen(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [accessToken]);
 
   useEffect(() => {
@@ -274,6 +306,19 @@ export function MainShell() {
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (exitConfirmOpen) {
+        setExitConfirmOpen(false);
+        return true;
+      }
+      if (logoutConfirmOpen) {
+        setLogoutConfirmOpen(false);
+        return true;
+      }
+      if (pushPermissionOpen) {
+        setPushPermissionOpen(false);
+        void markPushPermissionPrompted();
+        return true;
+      }
       if (drawerOpenRef.current) {
         setDrawerOpen(false);
         return true;
@@ -283,15 +328,29 @@ export function MainShell() {
         setPendingScreen(null);
         return true;
       }
-      return goBack();
+      if (goBack()) return true;
+
+      // Root of current stack: return to home from other tabs before exiting.
+      if (screen !== 'home') {
+        resetToTab('home');
+        return true;
+      }
+
+      setExitConfirmOpen(true);
+      return true;
     });
 
     return () => subscription.remove();
-  }, [authGateOpen]);
+  }, [authGateOpen, exitConfirmOpen, logoutConfirmOpen, pushPermissionOpen, screen]);
 
   const tabBarActiveScreen = tabScreens.includes(screen) ? screen : lastTab;
   const isChatConversation = screen === 'chatConversation';
-  const hideTabBar = isChatConversation || screen === 'articleDetail' || screen === 'completeProfile';
+  const hideTabBar =
+    isChatConversation ||
+    screen === 'articleDetail' ||
+    screen === 'completeProfile' ||
+    screen === 'login' ||
+    screen === 'register';
   const hideAppHeader = isChatConversation;
   const hideAssistant =
     isChatConversation || screen === 'login' || screen === 'register' || screen === 'completeProfile';
@@ -317,6 +376,7 @@ export function MainShell() {
     onBrowseStores: () => pushScreen('storesBrowse'),
     onStorePress: openStoreDetail,
     onDestinationPress: openLandmarkDetail,
+    onBrowseLandmarks: () => pushScreen('landmarks'),
     onAddListing: () => navigate('addOffer')
   };
 
@@ -571,6 +631,15 @@ export function MainShell() {
           destructive
         />
 
+        <ExitAppModal
+          visible={exitConfirmOpen}
+          onCancel={() => setExitConfirmOpen(false)}
+          onConfirm={() => {
+            setExitConfirmOpen(false);
+            BackHandler.exitApp();
+          }}
+        />
+
         <AuthGateModal
           visible={authGateOpen}
           onClose={() => {
@@ -584,6 +653,19 @@ export function MainShell() {
           onRegister={() => {
             setAuthGateOpen(false);
             pushScreen('register');
+          }}
+        />
+
+        <NotificationPermissionModal
+          visible={pushPermissionOpen}
+          onAllow={() => {
+            setPushPermissionOpen(false);
+            void markPushPermissionPrompted();
+            void registerMobilePushToken({ requestPermission: true });
+          }}
+          onLater={() => {
+            setPushPermissionOpen(false);
+            void markPushPermissionPrompted();
           }}
         />
       </SafeAreaView>
@@ -618,7 +700,9 @@ export function MainShell() {
             screen !== 'search' &&
             screen !== 'addOffer' &&
             screen !== 'bannerAd' &&
-            screen !== 'addStore'
+            screen !== 'addStore' &&
+            screen !== 'login' &&
+            screen !== 'register'
           }
           style={[
             styles.tabBarDock,

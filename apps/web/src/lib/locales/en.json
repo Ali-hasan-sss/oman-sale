@@ -33,6 +33,15 @@
     "nextSlide": "Next slide",
     "goToSlide": "Go to"
   },
+  "notificationsPermission": {
+    "title": "Enable notifications",
+    "body": "Turn on notifications to get instant alerts about messages, listings, and important updates.",
+    "benefitOffers": "Listing and promotion alerts",
+    "benefitChat": "Chat messages instantly",
+    "benefitUpdates": "Account and subscription updates",
+    "allow": "Allow notifications",
+    "later": "Not now"
+  },
   "home": {
     "searchPlaceholder": "Search for cars, real estate, electronics and more...",
     "slides": [

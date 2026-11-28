@@ -39,26 +39,45 @@ export class MediaService {
     return key;
   }
 
-  async streamObject(rawKey: string) {
+  private mapStorageError(objectKey: string, error: unknown): never {
+    const metadata =
+      typeof error === 'object' && error && '$metadata' in error
+        ? (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+        : undefined;
+    const status = Number(metadata?.httpStatusCode);
+    const name = typeof error === 'object' && error && 'name' in error ? String((error as { name?: string }).name) : '';
+    const missing = status === 404 || name === 'NoSuchKey' || name === 'NotFound';
+    const invalidRange = status === 416 || name === 'InvalidRange' || name === 'RequestedRangeNotSatisfiable';
+
+    if (invalidRange) {
+      throw new ApiError(416, 'Requested range not satisfiable');
+    }
+
+    if (!missing) {
+      console.error('[media] failed to stream object', objectKey, name || error);
+      throw new ApiError(503, 'Media temporarily unavailable');
+    }
+
+    throw new ApiError(404, 'Media not found');
+  }
+
+  async headObject(rawKey: string) {
     const objectKey = this.normalizeObjectKey(rawKey);
 
     try {
-      return await mediaStorage.read(objectKey);
+      return await mediaStorage.head(objectKey);
     } catch (error) {
-      const metadata =
-        typeof error === 'object' && error && '$metadata' in error
-          ? (error as { $metadata?: { httpStatusCode?: number } }).$metadata
-          : undefined;
-      const status = Number(metadata?.httpStatusCode);
-      const name = typeof error === 'object' && error && 'name' in error ? String((error as { name?: string }).name) : '';
-      const missing = status === 404 || name === 'NoSuchKey' || name === 'NotFound';
+      this.mapStorageError(objectKey, error);
+    }
+  }
 
-      if (!missing) {
-        console.error('[media] failed to stream object', objectKey, name || error);
-        throw new ApiError(503, 'Media temporarily unavailable');
-      }
+  async streamObject(rawKey: string, range?: { start: number; end?: number }) {
+    const objectKey = this.normalizeObjectKey(rawKey);
 
-      throw new ApiError(404, 'Media not found');
+    try {
+      return await mediaStorage.read(objectKey, range);
+    } catch (error) {
+      this.mapStorageError(objectKey, error);
     }
   }
 

@@ -634,9 +634,21 @@ export function ListingDetailScreen({
 
       <AnimatedModal visible={reportOpen} onRequestClose={() => setReportOpen(false)}>
         <View style={styles.modalCard}>
-          <AppText style={[styles.modalTitle, contentRtl ? styles.textRtl : styles.textLtr]}>{text.reportTitle}</AppText>
-          {reportSuccess ? <AppText style={styles.reportSuccess}>{reportSuccess}</AppText> : null}
-          {reportError ? <AppText style={styles.reportInlineError}>{reportError}</AppText> : null}
+          <View style={styles.reportIconWrap}>
+            <Ionicons name="flag" size={24} color={colors.danger} />
+          </View>
+          <AppText style={styles.modalTitle}>{text.reportTitle}</AppText>
+          <AppText style={styles.reportSubtitle}>{text.reportSubtitle}</AppText>
+          {reportSuccess ? (
+            <View style={styles.reportSuccessBox}>
+              <AppText style={styles.reportSuccess}>{reportSuccess}</AppText>
+            </View>
+          ) : null}
+          {reportError ? (
+            <View style={styles.reportErrorBox}>
+              <AppText style={styles.reportInlineError}>{reportError}</AppText>
+            </View>
+          ) : null}
           <AppTextInput
             value={reportReason}
             onChangeText={setReportReason}
@@ -645,9 +657,9 @@ export function ListingDetailScreen({
             multiline
             style={[styles.reportInput, contentRtl ? styles.textRtl : styles.textLtr]}
           />
-          <View style={[styles.modalActions, rowDirection(isRtl)]}>
+          <View style={styles.modalActions}>
             <Pressable
-              style={[styles.primaryBtn, styles.modalPrimaryBtn, rowDirection(isRtl), isSubmittingReport && styles.btnDisabled]}
+              style={[styles.reportSubmitBtn, isSubmittingReport && styles.btnDisabled]}
               onPress={submitReport}
               disabled={isSubmittingReport}
             >
@@ -657,8 +669,8 @@ export function ListingDetailScreen({
                 <AppText style={styles.primaryBtnText}>{text.reportSubmit}</AppText>
               )}
             </Pressable>
-            <Pressable style={[styles.outlineBtn, rowDirection(isRtl)]} onPress={() => setReportOpen(false)}>
-              <AppText style={styles.outlineBtnText}>{text.reportCancel}</AppText>
+            <Pressable style={styles.reportCancelBtn} onPress={() => setReportOpen(false)}>
+              <AppText style={styles.reportCancelText}>{text.reportCancel}</AppText>
             </Pressable>
           </View>
         </View>
@@ -961,32 +973,57 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 13
   },
+  reportIconWrap: {
+    alignSelf: 'center',
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fef2f2',
+    marginBottom: 14
+  },
+  reportSubtitle: {
+    color: colors.muted,
+    fontSize: 14,
+    lineHeight: 22,
+    marginBottom: 14,
+    textAlign: 'center'
+  },
+  reportSuccessBox: {
+    marginBottom: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.brandSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 10
+  },
+  reportErrorBox: {
+    marginBottom: 12,
+    borderRadius: radius.md,
+    backgroundColor: '#fef2f2',
+    paddingHorizontal: 12,
+    paddingVertical: 10
+  },
   reportSuccess: {
-    marginBottom: 10,
     color: colors.brandDark,
     fontWeight: '700',
     fontSize: 13
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    justifyContent: 'center',
-    padding: 20
-  },
   modalCard: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 18,
+    borderRadius: 28,
+    padding: 22,
     ...shadow
   },
   modalTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '900',
     color: colors.ink,
-    marginBottom: 12
+    marginBottom: 8,
+    textAlign: 'center'
   },
   reportInput: {
-    minHeight: 120,
+    minHeight: 128,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
@@ -996,14 +1033,25 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top'
   },
   modalActions: {
-    marginTop: 14,
+    marginTop: 16,
     gap: 10
   },
-  modalActionsRtl: {
-    direction: 'rtl'
+  reportSubmitBtn: {
+    minHeight: 50,
+    borderRadius: radius.md,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
-  modalPrimaryBtn: {
-    marginBottom: 0
+  reportCancelBtn: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  reportCancelText: {
+    color: colors.muted,
+    fontWeight: '800',
+    fontSize: 14
   },
   sellerRow: {
     flexDirection: 'row',

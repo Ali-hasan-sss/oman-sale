@@ -5,6 +5,11 @@ import { redis } from '../../config/redis';
 import { ErrorCodes } from '../constants/error-codes';
 
 export const apiRateLimiter: RequestHandler = async (req, res, next) => {
+  // Video/image players issue many Range/chunk requests; do not count them against API quotas.
+  if (req.path.startsWith('/api/v1/media/files')) {
+    return next();
+  }
+
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   const windowSeconds = Math.ceil(env.RATE_LIMIT_WINDOW_MS / 1000);
   const key = `rate-limit:${ip}`;

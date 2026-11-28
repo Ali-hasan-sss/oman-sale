@@ -60,7 +60,12 @@ function showBrowserNotification(payload: MessagePayload) {
     });
 }
 
-async function ensureMessaging(): Promise<Messaging | undefined> {
+export function getWebNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+  return Notification.permission;
+}
+
+async function ensureMessaging(options?: { requestPermission?: boolean }): Promise<Messaging | undefined> {
   if (typeof window === 'undefined') return undefined;
   if (!VAPID_KEY) return undefined;
   if (!('serviceWorker' in navigator) || !('Notification' in window)) return undefined;
@@ -73,6 +78,7 @@ async function ensureMessaging(): Promise<Messaging | undefined> {
 
   let permission = Notification.permission;
   if (permission === 'default') {
+    if (options?.requestPermission === false) return undefined;
     permission = await Notification.requestPermission();
   }
   if (permission !== 'granted') return undefined;
@@ -102,7 +108,10 @@ async function ensureMessaging(): Promise<Messaging | undefined> {
  * Registers the browser for FCM web push so notifications arrive even when the
  * user is away from the site (and after logout). Safe to call repeatedly.
  */
-export async function registerWebPush(onForeground?: () => void): Promise<void> {
+export async function registerWebPush(
+  onForeground?: () => void,
+  options?: { requestPermission?: boolean }
+): Promise<void> {
   if (typeof window === 'undefined') return;
 
   if (onForeground) {
@@ -110,7 +119,7 @@ export async function registerWebPush(onForeground?: () => void): Promise<void> 
   }
 
   try {
-    const messaging = await ensureMessaging();
+    const messaging = await ensureMessaging(options);
     if (!messaging || !VAPID_KEY) return;
 
     const registration = await navigator.serviceWorker.ready;
