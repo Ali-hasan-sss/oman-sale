@@ -95,8 +95,8 @@ export class MediaService {
     const objectKey = this.normalizeObjectKey(rawKey);
 
     try {
-      // Ensure the object exists before issuing a redirect/signed URL.
-      await mediaStorage.head(objectKey);
+      // Skip HeadObject here so listing-page bursts only mint redirects (cheap),
+      // instead of doubling S3 API traffic under load.
       const url = await mediaStorage.getDownloadUrl(objectKey);
       if (!url) {
         throw new ApiError(503, 'Media download URL unavailable');

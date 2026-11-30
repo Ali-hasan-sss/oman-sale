@@ -305,6 +305,9 @@ export class S3MediaStorage implements MediaStorage {
       region: env.AWS_REGION,
       // Avoid stacking multi-minute retries on already-hung large uploads.
       maxAttempts: env.NODE_ENV === 'production' ? 3 : 1,
+      // Default flexible checksums break browser GETs on presigned URLs (S3 403).
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
       credentials: {
         accessKeyId: env.AWS_ACCESS_KEY_ID,
         secretAccessKey: env.AWS_SECRET_ACCESS_KEY
@@ -575,13 +578,17 @@ export class S3MediaStorage implements MediaStorage {
       return buildDirectObjectUrl(objectKey);
     }
 
+    // Sign only host so browsers can follow the redirect with a plain GET/Range.
     return getSignedUrl(
       this.client,
       new GetObjectCommand({
         Bucket: env.AWS_S3_BUCKET!,
         Key: objectKey
       }),
-      { expiresIn: PRESIGNED_URL_EXPIRES_SECONDS }
+      {
+        expiresIn: PRESIGNED_URL_EXPIRES_SECONDS,
+        signableHeaders: new Set(['host'])
+      }
     );
   }
 
