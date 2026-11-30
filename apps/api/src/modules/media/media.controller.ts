@@ -1,5 +1,7 @@
 import type { Request, Response } from 'express';
 
+import { env } from '../../config/env';
+import { getPublicMediaAccess } from '../../shared/utils/media-reference';
 import { mediaService } from './media.service';
 import type { UploadMediaQuery } from './media.validation';
 
@@ -11,7 +13,6 @@ function parseByteRange(header: string | undefined) {
 
   const [rawStart, rawEnd] = spec.split('-', 2);
   if (rawStart === '' && rawEnd) {
-    // suffix form bytes=-500 requires knowing the total size first; skip for now.
     return undefined;
   }
 
@@ -32,8 +33,26 @@ export class MediaController {
     res.json({ data: mediaService.getPublicConfig() });
   }
 
+  /**
+   * Prefer redirecting browsers straight to S3 (public or presigned).
+   * This keeps existing `/api/v1/media/files/...` links working while removing
+   * the Node byte-proxy bottleneck that stalls under listing-page load.
+   */
   async streamFile(req: Request, res: Response) {
     const objectKey = decodeURIComponent(String((req.params as Record<string, string>)[0] ?? ''));
+
+    if (env.MEDIA_PROVIDER === 's3') {
+      const download = await mediaService.getDownloadUrl(objectKey);
+      const access = getPublicMediaAccess();
+      res.setHeader(
+        'Cache-Control',
+        access === 'public' ? 'public, max-age=31536000, immutable' : 'private, max-age=300'
+      );
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      // 302 so caches/browsers revalidate through our stable media route when using signed URLs.
+      res.redirect(302, download.url);
+      return;
+    }
 
     if (req.method === 'HEAD') {
       const meta = await mediaService.headObject(objectKey);
@@ -121,7 +140,6 @@ export class MediaController {
   async getUploadJobStatus(req: Request, res: Response) {
     const jobId = String(req.params.jobId ?? '');
     const userId = req.user!.id;
-    // Polling endpoint — never return 304/ETag caches of a previous queued status.
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.removeHeader('ETag');

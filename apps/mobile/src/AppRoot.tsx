@@ -8,6 +8,7 @@ import { KeyboardInsetsProvider } from './components/KeyboardInsets';
 import { useAppFonts } from './fonts';
 import { I18nProvider } from './i18n';
 import { MainShell } from './navigation/MainShell';
+import { bootstrapMobileMediaConfig } from './services/media.service';
 import { bindAuthStoreToApi, useAuthStore } from './stores';
 
 function FontReadyGate({ children }: PropsWithChildren) {
@@ -21,6 +22,7 @@ function FontReadyGate({ children }: PropsWithChildren) {
   useEffect(() => {
     bindAuthStoreToApi();
     hydrate().catch(() => undefined);
+    bootstrapMobileMediaConfig().catch(() => undefined);
   }, [hydrate]);
 
   useEffect(() => {

@@ -85,16 +85,21 @@ export function getPublicMediaAccess(): 'private' | 'public' | 'local' {
   return 'private';
 }
 
+export function getDirectS3ObjectBaseUrl(): string | null {
+  if (env.MEDIA_PROVIDER !== 's3' || !env.AWS_S3_BUCKET || !env.AWS_REGION) return null;
+  const configuredBase = env.MEDIA_PUBLIC_BASE_URL?.replace(/\/$/, '');
+  if (configuredBase) return configuredBase;
+  return buildS3PublicBaseUrl(env.AWS_S3_BUCKET, env.AWS_REGION);
+}
+
 export function getPublicMediaBaseUrl(): string | null {
+  // Private objects stay on the stable API media route; that route redirects to S3.
   if (env.MEDIA_PROVIDER === 's3' && env.MEDIA_S3_ACCESS === 'private') {
     return getMediaFilesProxyBaseUrl();
   }
 
-  const configuredBase = env.MEDIA_PUBLIC_BASE_URL?.replace(/\/$/, '');
-  if (configuredBase) return configuredBase;
-
-  if (env.MEDIA_PROVIDER === 's3' && env.AWS_S3_BUCKET && env.AWS_REGION) {
-    return buildS3PublicBaseUrl(env.AWS_S3_BUCKET, env.AWS_REGION);
+  if (env.MEDIA_PROVIDER === 's3') {
+    return getDirectS3ObjectBaseUrl();
   }
 
   if (env.MEDIA_PROVIDER === 'local') {
@@ -104,11 +109,17 @@ export function getPublicMediaBaseUrl(): string | null {
   return null;
 }
 
+export function buildDirectObjectUrl(objectKey: string): string | null {
+  const base = getDirectS3ObjectBaseUrl();
+  if (!base) return null;
+  return `${base}/${objectKey.replace(/^\/+/, '')}`;
+}
+
 export function resolveMediaUrl(value: string | null | undefined): string {
   if (!value) return '';
 
   if (!isMediaReference(value)) {
-    return rewriteLegacyUploadsUrl(value);
+    return rewriteLegacyMediaUrl(value);
   }
 
   const base = getPublicMediaBaseUrl();
@@ -117,12 +128,25 @@ export function resolveMediaUrl(value: string | null | undefined): string {
   return `${base}/${getMediaKey(value)}`;
 }
 
-function rewriteLegacyUploadsUrl(value: string): string {
+function rewriteLegacyMediaUrl(value: string): string {
   const uploadsMatch = value.match(/\/uploads\/(.+)$/);
-  if (!uploadsMatch) return value;
+  if (uploadsMatch) {
+    const objectKey = uploadsMatch[1];
+    if (!objectKey || objectKey.includes('..')) return value;
+    if (getPublicMediaAccess() === 'public') {
+      return buildDirectObjectUrl(objectKey) ?? `${getMediaFilesProxyBaseUrl()}/${objectKey}`;
+    }
+    return `${getMediaFilesProxyBaseUrl()}/${objectKey}`;
+  }
 
-  const objectKey = uploadsMatch[1];
-  if (!objectKey || objectKey.includes('..')) return value;
+  // Old absolute proxy URLs → direct S3/CDN when public access is enabled.
+  const proxyMatch = value.match(/\/api\/v1\/media\/files\/(.+)$/);
+  const proxyKey = proxyMatch?.[1];
+  if (proxyKey && getPublicMediaAccess() === 'public') {
+    const objectKey = decodeURIComponent(proxyKey);
+    if (!objectKey || objectKey.includes('..')) return value;
+    return buildDirectObjectUrl(objectKey) ?? value;
+  }
 
-  return `${getMediaFilesProxyBaseUrl()}/${objectKey}`;
+  return value;
 }

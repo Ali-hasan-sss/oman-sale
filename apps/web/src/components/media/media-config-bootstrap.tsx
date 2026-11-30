@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 import { getApiBaseUrl } from '@/lib/api-base-url';
 import { api } from '@/lib/api';
-import { setMediaBaseUrl } from '@/lib/media-url';
+import { setMediaAccess, setMediaBaseUrl } from '@/lib/media-url';
 
 export function MediaConfigBootstrap() {
   useEffect(() => {
@@ -16,14 +16,19 @@ export function MediaConfigBootstrap() {
         if (!active) return;
 
         const { publicBaseUrl, access } = response.data.data;
-        if (access === 'private' || access === 'local') {
-          setMediaBaseUrl(`${getApiBaseUrl()}/media/files`);
+        setMediaAccess(access ?? null);
+
+        if (access === 'public' && publicBaseUrl) {
+          // Direct S3/CDN URLs — browsers never pull media bytes through the API.
+          setMediaBaseUrl(publicBaseUrl);
           return;
         }
 
-        setMediaBaseUrl(publicBaseUrl);
+        // Private/local keep the stable API media route (now a lightweight S3 redirect).
+        setMediaBaseUrl(`${getApiBaseUrl()}/media/files`);
       })
       .catch(() => {
+        setMediaAccess('private');
         setMediaBaseUrl(`${getApiBaseUrl()}/media/files`);
       });
 

@@ -134,9 +134,11 @@ curl https://api.omansale.om/api/v1/health
 
 ### 7) الصور والملفات (Media)
 
-الواجهة تطلب الصور عبر **`/api/v1/media/files/...`** (يمر عبر Nginx → API). لا تضبط `MEDIA_PUBLIC_BASE_URL` على `https://omansale.om/uploads` — هذا المسار كان يُوجَّه إلى Next.js ويعطي 404.
+العرض **لا يمرّر بايتات الملفات عبر Node**. مسار `/api/v1/media/files/...` يعيد **302** إلى S3 (رابط عام أو موقّع)، فتبقى الروابط القديمة تعمل بينما التحميل يتم من S3 مباشرة.
 
-**موصى به للإنتاج (S3):**
+لا تضبط `MEDIA_PUBLIC_BASE_URL` على `https://omansale.om/uploads`.
+
+**الوضع الافتراضي الآمن (S3 خاص + إعادة توجيه موقّعة):**
 
 ```env
 MEDIA_PROVIDER=s3
@@ -144,21 +146,44 @@ AWS_REGION=us-east-1
 AWS_S3_BUCKET=oman-sale-storage
 AWS_S3_PREFIX=oman-sale
 MEDIA_S3_ACCESS=private
-API_URL=https://api.omansale.om
+API_URL=https://omansale.om
 ```
 
-لا حاجة لـ `MEDIA_PUBLIC_BASE_URL` عند `MEDIA_S3_ACCESS=private`.
+**الوضع الأنظف (S3/CDN عام — موصى به بعد ضبط السياسة):**
+
+```env
+MEDIA_S3_ACCESS=public
+MEDIA_PUBLIC_BASE_URL=https://oman-sale-storage.s3.amazonaws.com
+# أو CloudFront: https://cdn.omansale.om
+```
+
+سياسة Bucket للقراءة العامة على بادئة الوسائط فقط:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PublicReadOmanSaleMedia",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": ["s3:GetObject"],
+      "Resource": ["arn:aws:s3:::oman-sale-storage/oman-sale/*"]
+    }
+  ]
+}
+```
 
 **إذا استخدمت تخزيناً محلياً (`MEDIA_PROVIDER=local`):**
 
-- الملفات في `apps/api/uploads/` على السيرفر
+- الملفات في `apps/api/uploads/` على السيرفر وتُبث عبر الـ API
 - Nginx يوجّه `/uploads/` و `/api/` إلى API (انظر `infra/nginx/omansale.om`)
-- بعد تحديث Nginx: `sudo cp infra/nginx/omansale.om /etc/nginx/sites-available/omansale.om && sudo nginx -t && sudo systemctl reload nginx`
 
 **فحص صورة:**
 
 ```bash
-curl -I "https://omansale.om/api/v1/media/files/oman-sale/banners/2026/YOUR-FILE.png"
+curl -sI "https://omansale.om/api/v1/media/files/oman-sale/banners/2026/YOUR-FILE.png"
+# المتوقع: HTTP/1.1 302 + Location نحو S3
 ```
 
 ---

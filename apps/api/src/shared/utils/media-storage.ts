@@ -13,11 +13,21 @@ import {
   PutObjectCommand,
   S3Client
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 
 import { env } from '../../config/env';
-import { getMediaKey, resolveMediaUrl, toMediaReference } from './media-reference';
+import {
+  buildDirectObjectUrl,
+  getMediaKey,
+  getPublicMediaAccess,
+  resolveMediaUrl,
+  toMediaReference
+} from './media-reference';
+
+/** Long enough for video seeking sessions after the browser follows a redirect. */
+const PRESIGNED_URL_EXPIRES_SECONDS = 6 * 60 * 60;
 
 export type MediaFolder = 'ads' | 'stores' | 'profiles' | 'chat' | 'banners' | 'hero' | 'tourism' | 'articles' | 'categories' | 'general' | 'verification';
 
@@ -74,6 +84,8 @@ export interface MediaStorage {
   upload(input: UploadInput): Promise<UploadResult>;
   read(objectKey: string, options?: MediaReadOptions): Promise<MediaObjectStream>;
   head(objectKey: string): Promise<MediaObjectMeta>;
+  /** Browser-facing download URL (direct public object URL or short-lived signed URL). */
+  getDownloadUrl(objectKey: string): Promise<string | null>;
   delete(reference: string): Promise<void>;
 }
 
@@ -191,6 +203,11 @@ export class LocalMediaStorage implements MediaStorage {
       cacheControl: 'public, max-age=31536000, immutable',
       contentLength: stats.size
     };
+  }
+
+  async getDownloadUrl(_objectKey: string): Promise<string | null> {
+    // Local files stay streamed by the API.
+    return null;
   }
 
   async delete(reference: string): Promise<void> {
@@ -553,6 +570,21 @@ export class S3MediaStorage implements MediaStorage {
     };
   }
 
+  async getDownloadUrl(objectKey: string): Promise<string | null> {
+    if (getPublicMediaAccess() === 'public') {
+      return buildDirectObjectUrl(objectKey);
+    }
+
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: env.AWS_S3_BUCKET!,
+        Key: objectKey
+      }),
+      { expiresIn: PRESIGNED_URL_EXPIRES_SECONDS }
+    );
+  }
+
   async delete(reference: string): Promise<void> {
     const objectKey = getMediaKey(reference);
 
@@ -609,6 +641,14 @@ class FallbackMediaStorage implements MediaStorage {
       return await this.primary.head(objectKey);
     } catch {
       return this.fallback.head(objectKey);
+    }
+  }
+
+  async getDownloadUrl(objectKey: string): Promise<string | null> {
+    try {
+      return await this.primary.getDownloadUrl(objectKey);
+    } catch {
+      return this.fallback.getDownloadUrl(objectKey);
     }
   }
 

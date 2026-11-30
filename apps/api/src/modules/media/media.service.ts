@@ -91,6 +91,23 @@ export class MediaService {
     }
   }
 
+  async getDownloadUrl(rawKey: string) {
+    const objectKey = this.normalizeObjectKey(rawKey);
+
+    try {
+      // Ensure the object exists before issuing a redirect/signed URL.
+      await mediaStorage.head(objectKey);
+      const url = await mediaStorage.getDownloadUrl(objectKey);
+      if (!url) {
+        throw new ApiError(503, 'Media download URL unavailable');
+      }
+      return { objectKey, url };
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      this.mapStorageError(objectKey, error);
+    }
+  }
+
   private assertUploadAllowed(file: Express.Multer.File, query: UploadMediaQuery) {
     const isVideo = allowedVideoMimeTypes.has(file.mimetype);
     const isImage = allowedImageMimeTypes.has(file.mimetype);
