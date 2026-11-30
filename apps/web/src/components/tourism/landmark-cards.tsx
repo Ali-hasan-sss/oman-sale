@@ -15,12 +15,11 @@ type LandmarksHeaderProps = {
   count: number;
   locale: string;
   subtitle?: string;
-  tripsHref?: string;
   as?: 'h1' | 'h2';
 };
 
-/** "🇴🇲 10 معالم سياحية تستحق الزيارة في عُمان" with the trips link on the opposite side. */
-export function LandmarksHeader({ count, locale, subtitle, tripsHref, as = 'h2' }: LandmarksHeaderProps) {
+/** "🇴🇲 10 معالم سياحية تستحق الزيارة في عُمان" */
+export function LandmarksHeader({ count, locale, subtitle, as = 'h2' }: LandmarksHeaderProps) {
   const isAr = locale !== 'en';
   const Heading = as;
   const title = isAr
