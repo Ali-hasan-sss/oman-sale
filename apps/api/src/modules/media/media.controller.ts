@@ -48,47 +48,68 @@ export class MediaController {
       return;
     }
 
-    const requestedRange = parseByteRange(req.header('range') ?? undefined);
-    const file = await mediaService.streamObject(objectKey, requestedRange);
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    req.on('aborted', cancel);
+    res.on('close', cancel);
 
-    res.setHeader('Content-Type', file.contentType);
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('Accept-Ranges', 'bytes');
-    if (file.cacheControl) {
-      res.setHeader('Cache-Control', file.cacheControl);
-    }
-    if (typeof file.contentLength === 'number') {
-      res.setHeader('Content-Length', String(file.contentLength));
-    }
+    try {
+      const requestedRange = parseByteRange(req.header('range') ?? undefined);
+      const file = await mediaService.streamObject(objectKey, requestedRange, abort.signal);
 
-    const isPartial = Boolean(requestedRange);
-    if (isPartial && typeof file.totalSize === 'number' && requestedRange) {
-      const start = requestedRange.start;
-      const end =
-        typeof file.contentLength === 'number'
-          ? start + file.contentLength - 1
-          : typeof requestedRange.end === 'number'
-            ? requestedRange.end
-            : file.totalSize - 1;
-      res.status(206);
-      res.setHeader('Content-Range', `bytes ${start}-${end}/${file.totalSize}`);
-    } else {
-      res.status(200);
-    }
-
-    const release = () => {
-      file.stream.destroy();
-    };
-    res.on('close', release);
-    file.stream.on('error', () => {
-      if (!res.headersSent) {
-        res.status(404).end();
-      } else {
-        res.destroy();
+      if (abort.signal.aborted || res.writableEnded) {
+        file.stream.destroy();
+        return;
       }
-    });
 
-    file.stream.pipe(res);
+      res.setHeader('Content-Type', file.contentType);
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (file.cacheControl) {
+        res.setHeader('Cache-Control', file.cacheControl);
+      }
+      if (typeof file.contentLength === 'number') {
+        res.setHeader('Content-Length', String(file.contentLength));
+      }
+
+      const isPartial = Boolean(requestedRange);
+      if (isPartial && typeof file.totalSize === 'number' && requestedRange) {
+        const start = requestedRange.start;
+        const end =
+          typeof file.contentLength === 'number'
+            ? start + file.contentLength - 1
+            : typeof requestedRange.end === 'number'
+              ? requestedRange.end
+              : file.totalSize - 1;
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${file.totalSize}`);
+      } else {
+        res.status(200);
+      }
+
+      const release = () => {
+        file.stream.destroy();
+      };
+      res.on('close', release);
+      file.stream.on('error', () => {
+        if (!res.headersSent) {
+          res.status(404).end();
+        } else {
+          res.destroy();
+        }
+      });
+
+      file.stream.pipe(res);
+    } catch (error) {
+      const name = typeof error === 'object' && error && 'name' in error ? String((error as { name?: string }).name) : '';
+      if (name === 'AbortError' || abort.signal.aborted || res.writableEnded) {
+        return;
+      }
+      throw error;
+    } finally {
+      req.off('aborted', cancel);
+      res.off('close', cancel);
+    }
   }
 
   async upload(req: Request, res: Response) {

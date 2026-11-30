@@ -48,9 +48,19 @@ export class MediaService {
     const name = typeof error === 'object' && error && 'name' in error ? String((error as { name?: string }).name) : '';
     const missing = status === 404 || name === 'NoSuchKey' || name === 'NotFound';
     const invalidRange = status === 416 || name === 'InvalidRange' || name === 'RequestedRangeNotSatisfiable';
+    const busy = name === 'MediaReadBusy' || name === 'TimeoutError';
 
     if (invalidRange) {
       throw new ApiError(416, 'Requested range not satisfiable');
+    }
+
+    if (name === 'AbortError') {
+      throw Object.assign(new Error('Media request cancelled'), { name: 'AbortError' });
+    }
+
+    if (busy) {
+      console.warn('[media] stream busy/timeout', objectKey, name);
+      throw new ApiError(503, 'Media temporarily unavailable');
     }
 
     if (!missing) {
@@ -71,11 +81,11 @@ export class MediaService {
     }
   }
 
-  async streamObject(rawKey: string, range?: { start: number; end?: number }) {
+  async streamObject(rawKey: string, range?: { start: number; end?: number }, signal?: AbortSignal) {
     const objectKey = this.normalizeObjectKey(rawKey);
 
     try {
-      return await mediaStorage.read(objectKey, range);
+      return await mediaStorage.read(objectKey, { range, signal });
     } catch (error) {
       this.mapStorageError(objectKey, error);
     }

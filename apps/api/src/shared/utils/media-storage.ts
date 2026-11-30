@@ -65,9 +65,14 @@ export type MediaObjectMeta = {
   contentLength: number;
 };
 
+export type MediaReadOptions = {
+  range?: MediaByteRange;
+  signal?: AbortSignal;
+};
+
 export interface MediaStorage {
   upload(input: UploadInput): Promise<UploadResult>;
-  read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream>;
+  read(objectKey: string, options?: MediaReadOptions): Promise<MediaObjectStream>;
   head(objectKey: string): Promise<MediaObjectMeta>;
   delete(reference: string): Promise<void>;
 }
@@ -126,7 +131,8 @@ export class LocalMediaStorage implements MediaStorage {
     };
   }
 
-  async read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream> {
+  async read(objectKey: string, options?: MediaReadOptions): Promise<MediaObjectStream> {
+    const range = options?.range;
     const diskPath = path.join(localUploadsRoot, objectKey);
     const stats = await fs.stat(diskPath);
     const totalSize = stats.size;
@@ -196,21 +202,67 @@ export class LocalMediaStorage implements MediaStorage {
 
 class AsyncSemaphore {
   private active = 0;
-  private readonly waiters: Array<() => void> = [];
+  private readonly waiters: Array<{
+    wake: () => void;
+    cancel: (error: Error) => void;
+  }> = [];
 
   constructor(private readonly limit: number) {}
 
-  async acquire() {
-    while (this.active >= this.limit) {
-      await new Promise<void>((resolve) => this.waiters.push(resolve));
+  getStats() {
+    return { active: this.active, waiting: this.waiters.length, limit: this.limit };
+  }
+
+  async acquire(options?: { timeoutMs?: number; signal?: AbortSignal }) {
+    const timeoutMs = options?.timeoutMs ?? 8_000;
+    const signal = options?.signal;
+
+    if (signal?.aborted) {
+      throw Object.assign(new Error('Media read aborted'), { name: 'AbortError' });
     }
-    this.active += 1;
+
+    if (this.active < this.limit) {
+      this.active += 1;
+      return;
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const entry = {
+        wake: () => {
+          cleanup();
+          this.active += 1;
+          resolve();
+        },
+        cancel: (error: Error) => {
+          cleanup();
+          reject(error);
+        }
+      };
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        const index = this.waiters.indexOf(entry);
+        if (index >= 0) this.waiters.splice(index, 1);
+      };
+
+      const onAbort = () => {
+        entry.cancel(Object.assign(new Error('Media read aborted'), { name: 'AbortError' }));
+      };
+
+      const timer = setTimeout(() => {
+        entry.cancel(Object.assign(new Error('Media read queue busy'), { name: 'MediaReadBusy' }));
+      }, timeoutMs);
+
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.waiters.push(entry);
+    });
   }
 
   release() {
     this.active = Math.max(0, this.active - 1);
     const next = this.waiters.shift();
-    if (next) next();
+    if (next) next.wake();
   }
 }
 
@@ -219,9 +271,12 @@ function isRetryableS3Error(error: unknown) {
   return name === 'TimeoutError' || name === 'AbortError' || name === 'NetworkingError' || name === 'ECONNRESET';
 }
 
+const MEDIA_READ_ACQUIRE_TIMEOUT_MS = 8_000;
+const MEDIA_GET_OBJECT_TIMEOUT_MS = 25_000;
+
 export class S3MediaStorage implements MediaStorage {
   private client: S3Client;
-  private readonly readLimiter = new AsyncSemaphore(64);
+  private readonly readLimiter = new AsyncSemaphore(96);
 
   constructor() {
     if (!env.AWS_REGION || !env.AWS_S3_BUCKET || !env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) {
@@ -328,12 +383,18 @@ export class S3MediaStorage implements MediaStorage {
     };
   }
 
-  async read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream> {
-    await this.readLimiter.acquire();
+  async read(objectKey: string, options?: MediaReadOptions): Promise<MediaObjectStream> {
+    const range = options?.range;
+    const signal = options?.signal;
+
+    await this.readLimiter.acquire({
+      timeoutMs: MEDIA_READ_ACQUIRE_TIMEOUT_MS,
+      signal
+    });
     let releaseOnFailure = true;
 
     try {
-      const response = await this.sendGetObjectWithRetry(objectKey, range);
+      const response = await this.sendGetObjectWithRetry(objectKey, range, signal);
 
       if (!response.Body) {
         throw new Error('Empty S3 object body');
@@ -350,6 +411,14 @@ export class S3MediaStorage implements MediaStorage {
       stream.once('end', release);
       stream.once('close', release);
       stream.once('error', release);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          stream.destroy();
+          release();
+        },
+        { once: true }
+      );
       releaseOnFailure = false;
 
       const extension = objectKey.split('.').pop()?.toLowerCase();
@@ -407,10 +476,18 @@ export class S3MediaStorage implements MediaStorage {
     }
   }
 
-  private async sendGetObjectWithRetry(objectKey: string, range?: MediaByteRange) {
+  private async sendGetObjectWithRetry(objectKey: string, range?: MediaByteRange, signal?: AbortSignal) {
     let lastError: unknown;
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
+      if (signal?.aborted) {
+        throw Object.assign(new Error('Media read aborted'), { name: 'AbortError' });
+      }
+
+      const timeout = AbortSignal.timeout(MEDIA_GET_OBJECT_TIMEOUT_MS);
+      const abortSignal =
+        signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
+
       try {
         return await this.client.send(
           new GetObjectCommand({
@@ -424,10 +501,14 @@ export class S3MediaStorage implements MediaStorage {
                       : `bytes=${range.start}-`
                 }
               : {})
-          })
+          }),
+          { abortSignal }
         );
       } catch (error) {
         lastError = error;
+        if (signal?.aborted) {
+          throw Object.assign(new Error('Media read aborted'), { name: 'AbortError' });
+        }
         if (!isRetryableS3Error(error) || attempt === 3) {
           throw error;
         }
@@ -513,11 +594,13 @@ class FallbackMediaStorage implements MediaStorage {
     }
   }
 
-  async read(objectKey: string, range?: MediaByteRange): Promise<MediaObjectStream> {
+  async read(objectKey: string, options?: MediaReadOptions): Promise<MediaObjectStream> {
     try {
-      return await this.primary.read(objectKey, range);
-    } catch {
-      return this.fallback.read(objectKey, range);
+      return await this.primary.read(objectKey, options);
+    } catch (error) {
+      const name = typeof error === 'object' && error && 'name' in error ? String((error as { name?: string }).name) : '';
+      if (name === 'MediaReadBusy' || name === 'AbortError') throw error;
+      return this.fallback.read(objectKey, options);
     }
   }
 
