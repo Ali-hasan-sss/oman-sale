@@ -1,7 +1,6 @@
 import axios from 'axios';
 
 import { getApiBaseUrl, http, type ApiEnvelope } from '../lib/api';
-import { setMobileMediaBaseUrl } from '../lib/media-url';
 import { useAuthStore } from '../stores/auth-store';
 
 const allowedVerificationMimeTypes = new Set([
@@ -18,22 +17,6 @@ export type MediaUploadResult = {
   url?: string;
   provider?: 'local' | 's3';
 };
-
-export async function bootstrapMobileMediaConfig() {
-  try {
-    const response = await http.get<
-      ApiEnvelope<{ publicBaseUrl: string | null; access?: 'private' | 'public' | 'local' }>
-    >('/media/config');
-    const { publicBaseUrl, access } = response.data.data;
-    if (access === 'public' && publicBaseUrl) {
-      setMobileMediaBaseUrl(publicBaseUrl);
-      return;
-    }
-    setMobileMediaBaseUrl(`${getApiBaseUrl().replace(/\/$/, '')}/media/files`);
-  } catch {
-    setMobileMediaBaseUrl(`${getApiBaseUrl().replace(/\/$/, '')}/media/files`);
-  }
-}
 
 export type MediaUploadFolder = 'ads' | 'banners' | 'stores' | 'profiles' | 'verification';
 
